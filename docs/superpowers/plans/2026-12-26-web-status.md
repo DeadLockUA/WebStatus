@@ -300,7 +300,8 @@ With marks, `status` is `waiting`, `note` is the text of the oldest mark, and `s
   `X-Content-Type-Options: nosniff`. `supervise` waits 5, 10, 20, 40, then 60 seconds between failures and starts again at 5
   after a run of 10 minutes; for a port in use it logs `port 8787 is already in use`.
 - [ ] **Step 2:** Run them. Expected: failures because the module does not exist.
-- [ ] **Step 3:** Implement `server.py`. On Windows set `allow_reuse_address = False`, otherwise two servers can share the port. One
+- [ ] **Step 3:** Implement `server.py`. `serve` is a supervisor: its `run` starts `webstatus.py serve --child` as a separate
+  process without a window and waits for it, so that a killed server comes back. The child ends when the supervisor ends. On Windows set `allow_reuse_address = False`, otherwise two servers can share the port. One
   lock around reconcile and read. No request log.
 - [ ] **Step 4:** Build `page.html` as one file, following the sketch in the spec: cards below 700 px, above it a table with the
   columns Project, Session, Task, Status, Forecast. Fetch every 5 seconds. Insert text only with `textContent`. Compute
