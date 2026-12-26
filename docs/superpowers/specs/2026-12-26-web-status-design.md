@@ -126,7 +126,8 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
   not recognized counts as a user prompt until the next `Stop`.
 - Hooks print nothing, always exit with code 0, never block a tool or a turn, and have a short timeout. Errors go to a
   small log file with a size limit.
-- Prompt text and tool input are never stored.
+- Prompt text and tool input are never stored. A timer's prompt looks like a user prompt, so `Stop` stores a short hash of
+  each prompt in `session_crons`, and a prompt with the same hash is a wake-up (see [probe results](../../probe-results.md)).
 
 ## Closed windows
 

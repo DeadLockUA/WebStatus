@@ -1,0 +1,29 @@
+# Probe results
+
+Recorded on 2026-12-26 with Claude Code 2.1.358 in the VS Code extension on Windows 11. A temporary hook logged event names and
+ids, never prompt text. These facts are the basis of `webstatuslib/state.py` and `webstatuslib/hook.py`.
+
+| Question | Answer | Observed |
+|---|---|---|
+| Does a permission request fire `PermissionRequest`? | Yes | At once, for the main session and for a subagent (with `agent_id`). `Notification` of type `permission_prompt` follows about 6 seconds later. |
+| Does a question dialog fire events? | Yes | `PreToolUse`, then `PermissionRequest`, both with tool `AskUserQuestion`; `PostToolBatch` after the answer. |
+| Can wake-ups be told from user prompts? | Yes | See below. |
+| Does closing a tab end its process? | Yes | `SessionEnd` with reason `other`; the session file disappears. |
+| Does an idle open tab keep its process? | Yes | Five idle sessions were alive after 14 hours. |
+
+## Wake-ups
+
+- Background task: the prompt starts with `<task-notification>`.
+- Message from an agent or another session: the prompt starts with `<agent-message from=`. It can arrive in the middle of a turn.
+- Timer (`CronCreate`, `ScheduleWakeup`): the plain prompt text, with no marker. The same text is listed in `session_crons` of the
+  preceding `Stop`, so a hash of it identifies the wake-up.
+- A real user prompt can also start with a tag, for example `<browser_instruction>`. A leading `<` alone proves nothing.
+
+## Other facts
+
+- The id of a `subagent` entry in `background_tasks` equals `agent_id` in that agent's own events.
+- `CLAUDE_CODE_ENTRYPOINT` is `claude-vscode` in the extension and `sdk-cli` for `claude -p`.
+- Esc fires `Interrupt` and no `Stop`. `/clear` fires `SessionEnd` with reason `clear`, then `SessionStart` with a new session id.
+- `SubagentStop` also fires for internal helper agents that no other event mentions.
+- Changed hooks apply to sessions that are already open.
+- An empty session file of a process that no longer runs can stay in `~/.claude/sessions/` for weeks.
