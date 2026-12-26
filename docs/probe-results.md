@@ -25,5 +25,6 @@ ids, never prompt text. These facts are the basis of `webstatuslib/state.py` and
 - `CLAUDE_CODE_ENTRYPOINT` is `claude-vscode` in the extension and `sdk-cli` for `claude -p`.
 - Esc fires `Interrupt` and no `Stop`. `/clear` fires `SessionEnd` with reason `clear`, then `SessionStart` with a new session id.
 - `SubagentStop` also fires for internal helper agents that no other event mentions.
-- Changed hooks apply to sessions that are already open.
+- Changed hooks apply to sessions that are already open. A changed `CLAUDE.md` did not reach them: six sessions opened before the
+  installation never mentioned the new rule in their logs. What a `UserPromptSubmit` hook prints is meant to reach them.
 - An empty session file of a process that no longer runs can stay in `~/.claude/sessions/` for weeks.

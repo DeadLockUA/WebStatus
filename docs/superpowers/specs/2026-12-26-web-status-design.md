@@ -16,7 +16,7 @@ Success: a glance at the phone answers "does anything wait for me, and when will
 ## Goals
 
 - One page with all sessions of this PC, whatever the project, window or Claude account. **[user]**
-- Per session: project, session name, task, status, forecast. **[user]**
+- Per session: project, session name, task, status, dependency, forecast. **[user]**
 - Red sessions are impossible to miss: they come first and are counted at the top. **[proposed]**
 
 ## Non-goals
@@ -97,7 +97,8 @@ webstatus set done
 
 The installer adds a marked block of a few lines to `~/.claude/CLAUDE.md`. It says: only the main session reports, never a
 subagent; report `working` with a task and a forecast when work starts, again when a plan step is finished, and `waiting`,
-`done` or `working --background` before ending every turn, also a turn started by a background task; doubt means `waiting`.
+`done`, `working --background` or `pending` before ending every turn, also a turn started by a background task or another
+session; doubt means `waiting`.
 
 ### Hooks
 
@@ -115,7 +116,7 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 | Wake-up | Removes the `--background` flag. Turns `pending` into `working`, so the session has to report again. Changes nothing else: an open question stays red, a finished task stays blue until the session reports. |
 | `PermissionRequest` | Sets a mark for its agent: "needs permission: TOOL". |
 | `PreToolUse` for `AskUserQuestion` and `ExitPlanMode` | Sets a mark for its agent: "question for you". |
-| `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `waiting` or `done` reported by the session stays. |
+| `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `pending`, `waiting` or `done` reported by the session stays. |
 | `SubagentStop` | Removes the marks of that subagent. |
 | `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty. Otherwise sets `waiting` with "status not reported", in addition to an earlier note. |
 | `StopFailure` | Sets `waiting` with the error type, for example "stopped: rate_limit". If Claude Code resumes by itself, the next tool activity makes the row green. |
@@ -155,7 +156,8 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 
 - One SQLite file for all sessions: `~/.claude/web-status/status.db`. SQLite lets many sessions write at the same time.
 - One row per session: session id, project, reported status and who set it, `--background` flag, task, note, percent,
-  expected finish, time of the estimate, time of the last status change, closing time.
+  expected finish, time of the estimate, time of the last status change, closing time, the session it waits
+  for, whether it has ever reported.
 - Marks are stored separately, one per blocked agent of a session.
 - Project is the name of the folder where the session was first seen. A git worktree appears under its own folder name.
 - The session name comes from Claude Code's session file and is stored with the row, so that a closed session keeps it.
@@ -185,7 +187,8 @@ CLOSED   home-server        2 days ago
          was: working, 60% at 18:20
 ```
 
-- Order: waiting, pending, working, done, closed. The longest waiting or pending comes first; in the other groups, the latest change.
+- Order: waiting, pending, working, done, closed. The longest waiting or pending comes first; in the other groups, the latest
+  change. Only `waiting` is counted at the top.
 - Forecast shows the expected finish, the percentage done, and when that estimate was made. **[user]** A date is added when
   it is not today.
 - When the expected time has passed, a working row says "expected 14:30, 25 min late".

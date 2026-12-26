@@ -57,10 +57,12 @@ reminded of it with your next message.
 1. Open the page and look at the top. The number in the corner says how many sessions wait for you.
 2. A red row says what is needed, for example "needs permission: Bash". Answer in that session on the PC. The page is only for
    reading.
-3. A green row shows the forecast: `~13:58 | 40% done at 13:18` means that at 13:18 the work was 40% done and was expected to
+3. A yellow row waits for another session. Dependency (on a phone: "Waits for") says which one. Look there if it takes too
+   long: the page does not notice when that session was closed.
+4. A green row shows the forecast: `~13:58 | 40% done at 13:18` means that at 13:18 the work was 40% done and was expected to
    finish at about 13:58. The numbers change at the next plan step, not every minute.
-4. A blue row is finished. Close the session and the row disappears.
-5. A grey row is unfinished work in a closed session. Open the session again to continue, or ignore the row: it disappears after
+5. A blue row is finished. Close the session and the row disappears.
+6. A grey row is unfinished work in a closed session. Open the session again to continue, or ignore the row: it disappears after
    7 days.
 
 On a wide screen the same data is a table: Project, Session, Task, Status, Dependency, Forecast.
