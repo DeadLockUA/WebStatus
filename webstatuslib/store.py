@@ -10,9 +10,14 @@ SCHEMA = f"""
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS sessions ({", ".join(COLUMNS)}, PRIMARY KEY (session_id));
 CREATE TABLE IF NOT EXISTS marks (session_id, agent_id, kind, text, created, PRIMARY KEY (session_id, agent_id));
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 COMMIT;
 """
+
+UPGRADES = {  # version of an older file -> the columns that the next version added
+    1: ("dependency DEFAULT ''", "reported DEFAULT 0"),
+    2: ("woken DEFAULT 0", "question DEFAULT ''"),
+}
 
 
 class Store:
@@ -34,14 +39,16 @@ class Store:
             raise
 
     def _upgrade(self):
-        if self._db.execute("PRAGMA user_version").fetchone()[0] != 1:
+        if self._db.execute("PRAGMA user_version").fetchone()[0] not in UPGRADES:
             return
         self._db.execute("BEGIN IMMEDIATE")
         try:
-            if self._db.execute("PRAGMA user_version").fetchone()[0] == 1:  # no other process was faster
-                self._db.execute("ALTER TABLE sessions ADD COLUMN dependency DEFAULT ''")
-                self._db.execute("ALTER TABLE sessions ADD COLUMN reported DEFAULT 0")
-                self._db.execute("PRAGMA user_version = 2")
+            version = self._db.execute("PRAGMA user_version").fetchone()[0]  # another process may have been faster
+            while version in UPGRADES:
+                for column in UPGRADES[version]:
+                    self._db.execute(f"ALTER TABLE sessions ADD COLUMN {column}")
+                version += 1
+                self._db.execute(f"PRAGMA user_version = {version}")
             self._db.execute("COMMIT")
         except BaseException:
             self._db.execute("ROLLBACK")
@@ -81,6 +88,7 @@ class Store:
         values = dict(zip(COLUMNS, found))
         values["background"] = bool(values["background"])
         values["reported"] = bool(values["reported"])
+        values["woken"] = bool(values["woken"])
         values["timers"] = tuple(json.loads(values["timers"]))
         marks = self._db.execute("SELECT agent_id, kind, text, created FROM marks WHERE session_id = ?", (session_id,))
         return State(Row(**values), {agent: Mark(*rest) for agent, *rest in marks})

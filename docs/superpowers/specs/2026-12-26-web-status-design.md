@@ -64,6 +64,8 @@ Success: a glance at the phone answers "does anything wait for me, and when will
 Rules:
 
 - Any doubt means `waiting`. If the user is asked to check, choose or approve anything, the status is not `done`.
+- A session that has a question for the user but works on is `working`, and its row blinks (see `--ask`). `waiting` is only for
+  stopped work. **[user]**
 - A session that waits for its own background agents or commands is `working`, but it has to say so (see `--background`).
 - `pending` names the session it waits for. The name is shown only while the row is pending. In the
   row of the awaited session, the session name is bold and red. **[user]**
@@ -78,6 +80,7 @@ A row is written when the status changes and when a noticeable step of the plan 
 ```
 webstatus set working --task "Engine sound" --percent 40 --left 40m
 webstatus set working --background --percent 60 --left 1h30m --note "Two reviewers are running"
+webstatus set working --background --percent 60 --left 35m --note "Test run" --ask "Run all tests afterwards?"
 webstatus set pending --on "Main project" --note "Its test run"
 webstatus set waiting --task "Engine sound" --note "Pick firing order: A or B?"
 webstatus set done
@@ -88,6 +91,9 @@ webstatus set done
 - `--left` is the remaining time. The command turns it into a clock time using the PC clock, because a model does not
   reliably know the current time.
 - `--background` means: this turn ends now, and background work will wake the session.
+- `--ask` gives a question for the user that does not stop the work; it goes only with `working`. The question stays when the next
+  `working` omits it, so that a progress report cannot hide it. It ends with a user prompt, with `--ask ""`, or with any other
+  status.
 - Omitted options keep their previous value, except `--note`, which is cleared by each report. A new task, or work after
   `done`, starts without a forecast.
 - `--percent` also records the moment of the estimate; `--left` does so when there is no percentage.
@@ -115,13 +121,13 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 | Event | Effect |
 |---|---|
 | `SessionStart` | An existing row of this session is no longer closed. Creates no row. |
-| User prompt | Creates the row if needed, sets `working`, removes the marks of the main agent and the `--background` flag. After `done`, clears task, note and forecast. Otherwise keeps task and forecast. |
-| Wake-up | Removes the `--background` flag. Turns `pending` into `working`, so the session has to report again. Changes nothing else: an open question stays red, a finished task stays blue until the session reports. |
+| User prompt | Creates the row if needed, sets `working`, removes the marks of the main agent, the question and the `--background` flag. After `done`, clears task, note and forecast. Otherwise keeps task and forecast. |
+| Wake-up | Replaces the `--background` flag by "woken", which lasts until the next report or user prompt. Turns `pending` into `working`, so the session has to report again. Changes nothing else: an open question stays red, a finished task stays blue until the session reports. |
 | `PermissionRequest` | Sets a mark for its agent: "needs permission: TOOL". |
 | `PreToolUse` for `AskUserQuestion` and `ExitPlanMode` | Sets a mark for its agent: "question for you". |
 | `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `pending`, `waiting` or `done` reported by the session stays. |
 | `SubagentStop` | Removes the marks of that subagent. |
-| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty. Otherwise sets `waiting` with "status not reported", in addition to an earlier note. |
+| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty, or if the session was woken from such a state and `background_tasks` still lists an agent. Otherwise sets `waiting` with "status not reported", in addition to an open question or an earlier note. |
 | `StopFailure` | Sets `waiting` with the error type, for example "stopped: rate_limit". If Claude Code resumes by itself, the next tool activity makes the row green. |
 | `Interrupt` | Removes the marks of the main agent; a background agent may still be blocked. Sets `waiting` with the note "interrupted". |
 | `SessionEnd` | Reason `clear`: deletes the row, because the user dropped that conversation on purpose. Any other reason: records the closing time. |
@@ -130,7 +136,8 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 - Every event except `SessionEnd` proves that the session is open, so the row is no longer closed.
 - The registered hook command always ends with code 0, even if the program is missing, because Claude Code treats code 2 as
   "block".
-- Running background work alone never keeps a row green: a forgotten dev server would hide an unanswered question.
+- Running background work alone never keeps a row green: a forgotten dev server would hide an unanswered question. After a
+  wake-up, agents that still run do, because the session had said that it waits for them; shells and timers do not.
 - A `set` call removes the marks of the main agent.
 - Only interactive and background sessions get rows. Headless runs (`claude -p`, Agent SDK scripts) do not. If the kind of
   session is unknown, it is shown.
@@ -160,7 +167,7 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 - One SQLite file for all sessions: `~/.claude/web-status/status.db`. SQLite lets many sessions write at the same time.
 - One row per session: session id, project, reported status and who set it, `--background` flag, task, note, percent,
   expected finish, time of the estimate, time of the last status change, closing time, the session it waits
-  for, whether it has ever reported.
+  for, whether it has ever reported, whether it was woken from background work, its question.
 - Marks are stored separately, one per blocked agent of a session.
 - Project is the name of the folder where the session was first seen. A git worktree appears under its own folder name.
 - The session name comes from Claude Code's session file and is stored with the row, so that a closed session keeps it.
@@ -194,7 +201,9 @@ CLOSED   home-server        2 days ago, was working
 ```
 
 - Order: waiting, pending, working, done, closed. The longest waiting or pending comes first; in the other groups, the latest
-  change. Only `waiting` is counted at the top.
+  change, but working sessions with a question first. `waiting` sessions and questions are counted at the top, separately.
+- A working session with a question has a blinking red frame and shows the question under the task. The frame does not blink if
+  the device asks for reduced motion.
 - Progress shows the last reported percentage and the time of that report, for example "40% (13.50)". Forecast shows only the
   approximate finish of a working session. **[user]** A date is added when
   it is not today.

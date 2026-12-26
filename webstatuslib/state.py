@@ -32,6 +32,8 @@ class Row:
     timers: tuple[str, ...] = ()  # digests of the prompts that timers will send
     dependency: str = ""  # the session that a `pending` one waits for; empty in every other status
     reported: bool = False  # the session has reported its status at least once
+    woken: bool = False  # it said that background work goes on, was woken since, and has not reported again
+    question: str = ""  # for the user, while the work goes on; stays until the user writes or the session reports
 
 
 @dataclass(frozen=True)
@@ -50,14 +52,16 @@ class State:
 
 
 def report(state, session_id, project, now, status, *, background=False, dependency="", task=None, note=None,
-           percent=None, left=None):
-    """The session reports its own status. `left` is in seconds."""
+           percent=None, left=None, question=None):
+    """The session reports its own status. `left` is in seconds. A question stays if the next `working` omits it."""
     row = state.row or Row(session_id=session_id, project=project, changed_at=now)
     other_task = task is not None and row.task and one_line(task) != row.task
     if other_task or (row.status == "done" and status != "done"):
         row = replace(row, percent=None, eta=None, estimated_at=None)  # it belonged to the previous task
     changes = {"background": background, "dependency": one_line(dependency), "note": one_line(note or ""),
-               "closed_at": None, "closed_by": "", "reported": True}
+               "closed_at": None, "closed_by": "", "reported": True, "woken": False}
+    if question is not None or status != "working":
+        changes["question"] = one_line(question or "")
     if task is not None:
         changes["task"] = one_line(task)
     if percent is not None:
@@ -100,7 +104,7 @@ def _on_prompt(state, event, now):
     if is_wake_up(prompt) or (row and prompt_digest(prompt) in row.timers):
         if row is None:
             return state
-        row = replace(row, background=False, closed_at=None, closed_by="")
+        row = replace(row, woken=row.woken or row.background, background=False, closed_at=None, closed_by="")
         if row.status == "pending":  # it runs again, so it has to say anew what it waits for
             row = _set(row, "working", "hook", now)
         return replace(state, row=row)
@@ -108,7 +112,7 @@ def _on_prompt(state, event, now):
         row = _new_row(event, now)
     elif row.status == "done":
         row = replace(row, task="", percent=None, eta=None, estimated_at=None)
-    row = replace(row, note="", background=False, closed_at=None, closed_by="")
+    row = replace(row, note="", question="", background=False, woken=False, closed_at=None, closed_by="")
     return State(_set(row, "working", "hook", now), _without(state.marks, MAIN))
 
 
@@ -153,8 +157,10 @@ def _on_stop(state, event, now):
     agents_run = any(task.get("type") not in ("shell", "monitor") for task in tasks)
     marks = _without(state.marks, MAIN) if agents_run else {}
     row = replace(state.row, timers=tuple(prompt_digest(str(cron.get("prompt") or "")) for cron in crons))
-    if row.status == "working" and not (row.background and (tasks or crons)):
-        note = f"{row.note} ({NOT_REPORTED})" if row.note else NOT_REPORTED
+    goes_on = (row.background and (tasks or crons)) or (row.woken and agents_run)
+    if row.status == "working" and not goes_on:
+        known = row.question or row.note
+        note = f"{known} ({NOT_REPORTED})" if known else NOT_REPORTED
         row = _set(replace(row, note=note), "waiting", "hook", now)
     return State(row, marks)
 

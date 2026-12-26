@@ -31,7 +31,8 @@ and which session it waits for.
 - Only In progress cards have a finish time, as in the table. When it has passed, it is red.
 - If the awaited session is not on the board, the card says "Waits for: NAME" instead of having an arrow.
 - If several sessions have the awaited name, an arrow goes to each. A session never points to itself.
-- Task and note stay in the table only.
+- An In progress card with a question has a blinking red frame **[user]** and says "question for you".
+- Task, note and the text of the question stay in the table only.
 - The order of cards within a column is the order of the table.
 - On a phone the columns form two rows: Waiting and Done, below them In progress and Pending. **[user]** The board never
   scrolls sideways. In progress and Pending stay side by side, so that most arrows are short. The same layout is used in

@@ -11,7 +11,8 @@ from webstatuslib.store import Store
 
 FULL = Row(session_id="s", project="Demo", status="waiting", status_by="session", background=True, task="T", note="N",
            percent=40, eta=5.5, estimated_at=4.5, changed_at=3.5, closed_at=9.5, closed_by="server",
-           name="\u0417\u0432\u0443\u043a", timers=("aa", "bb"), dependency="Engine", reported=True)
+           name="\u0417\u0432\u0443\u043a", timers=("aa", "bb"), dependency="Engine", reported=True,
+           woken=True, question="A or B?")
 
 
 def add_one(state):
@@ -45,13 +46,27 @@ class StoreTest(unittest.TestCase):
         self.store.close()
         old = sqlite3.connect(self.db, isolation_level=None)
         old.execute("ALTER TABLE sessions DROP COLUMN dependency")
-        old.execute("ALTER TABLE sessions DROP COLUMN reported")
+        for column in ("reported", "woken", "question"):
+            old.execute(f"ALTER TABLE sessions DROP COLUMN {column}")
         old.execute("PRAGMA user_version = 1")
         old.close()
+        self.check_upgraded(replace(FULL, dependency="", reported=False, woken=False, question=""))
+
+    def test_database_of_version_2_is_upgraded(self):
+        self.put(State(FULL, {}))
+        self.store.close()
+        old = sqlite3.connect(self.db, isolation_level=None)
+        old.execute("ALTER TABLE sessions DROP COLUMN woken")
+        old.execute("ALTER TABLE sessions DROP COLUMN question")
+        old.execute("PRAGMA user_version = 2")
+        old.close()
+        self.check_upgraded(replace(FULL, woken=False, question=""))
+
+    def check_upgraded(self, expected):
         for _ in range(2):
             store = Store(self.db)
-            self.assertEqual(store.all(), [State(replace(FULL, dependency="", reported=False), {})])
-            store.update("s", lambda _: State(replace(FULL, dependency="", reported=False), {}))
+            self.assertEqual(store.all(), [State(expected, {})])
+            store.update("s", lambda _: State(expected, {}))
             store.close()
 
     def test_round_trip(self):

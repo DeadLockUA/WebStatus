@@ -26,12 +26,15 @@ def main(argv, env, paths, cwd, now):
     parser.add_argument("--left")
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--on", default="")
+    parser.add_argument("--ask")
     try:
         args = parser.parse_args(argv)
         if args.percent is not None and not 0 <= args.percent <= 100:
             raise ValueError("--percent must be from 0 to 100")
         if args.background and args.status != "working":
             raise ValueError("--background only goes with working")
+        if args.ask is not None and args.status != "working":
+            raise ValueError("--ask only goes with working; a question that stops the work is waiting")
         if (args.status == "pending") != bool(args.on.strip()):
             raise ValueError("pending needs --on with the name of the other session; no other status takes it")
         left = None if args.left is None else parse_left(args.left)
@@ -48,7 +51,8 @@ def main(argv, env, paths, cwd, now):
         try:
             after = store.update(session_id, lambda before: state.report(
                 before, session_id, cwd.name, now, args.status, background=args.background,
-                dependency=args.on, task=args.task, note=args.note, percent=args.percent, left=left))
+                dependency=args.on, task=args.task, note=args.note, percent=args.percent, left=left,
+                question=args.ask))
         finally:
             store.close()
     except (sqlite3.Error, OSError) as error:

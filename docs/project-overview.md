@@ -33,7 +33,10 @@ running sessions (~/.claude/sessions) -------------+
 
 - **Reports plus hooks.** Only the session knows its task and forecast. Only the hooks notice a permission dialog. Reading the chat
   logs with another model was rejected: it costs tokens all the time and has to guess.
-- **In doubt, red.** A session that stops without a report is shown as waiting.
+- **In doubt, red.** A session that stops without a report is shown as waiting. One exception: it had reported background work, a
+  message or a finished agent woke it, and other agents still run. Then it stays green, because it only waits for them.
+- **A question does not always stop the work.** A session that works on and has a question stays green and blinks. It is counted
+  at the top separately.
 - **Red only for you.** A session that waits for another session is `pending`: yellow, not counted at the top, with the name of
   the other session under Dependency. In the row of that other session, its name is bold and red, so you see what holds the
   rest up. Waiting for its own tests or agents is still `working`.
@@ -62,6 +65,9 @@ Not yet tried in practice: the automatic start after a Windows logon.
 
 ## Known limits
 
+- If a session is woken while its agents run, asks something in plain text and does not report it, it stays green until the agents
+  finish.
+- A session opened before an update does not know a new option such as `--ask` until it is told or a new one is started.
 - After you grant a permission, the row stays red until that tool finishes.
 - A yellow row stays yellow if the session it waits for was closed or is stopped itself.
 - The awaited session is found by its name. If it is renamed, its name is not highlighted until the waiting session reports

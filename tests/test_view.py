@@ -105,10 +105,10 @@ class PayloadTest(unittest.TestCase):
 
     def test_all_fields(self):
         given = state(status="waiting", task="T", note="N", percent=40, eta=NOW + 60, estimated_at=NOW - 60, name="Engine")
-        self.assertEqual(payload([given], NOW), {"now": NOW, "waiting": 1, "sessions": [{
+        self.assertEqual(payload([given], NOW), {"now": NOW, "waiting": 1, "questions": 0, "sessions": [{
             "id": "session-", "project": "Demo", "name": "Engine", "task": "T", "note": "N", "status": "waiting",
             "last_status": "waiting", "percent": 40, "eta": NOW + 60, "estimated_at": NOW - 60, "since": NOW - 100,
-            "dependency": "", "awaited": False, "awaits": []}]})
+            "dependency": "", "question": "", "awaited": False, "awaits": []}]})
 
     def test_name_fallback(self):
         self.assertEqual(self.one(state("0123456789"))["name"], "01234567")
@@ -136,6 +136,18 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(self.one(state(closed_at=NOW, **fields))["dependency"], "")
         self.assertEqual(self.one(state(marks={"a": Mark("question", "q", NOW)}, **fields))["dependency"], "")
 
+    def test_question_only_while_working(self):
+        asked = {"question": "Full run?", "note": "Tests run"}
+        data = payload([state(**asked)], NOW)
+        shown = data["sessions"][0]
+        self.assertEqual((shown["status"], shown["question"], shown["note"]), ("working", "Full run?", "Tests run"))
+        self.assertEqual((data["waiting"], data["questions"]), (0, 1))
+        for name, given in (("waiting", state(status="waiting", **asked)), ("closed", state(closed_at=NOW, **asked)),
+                            ("blocked", state(marks={"a": Mark("permission", "p", NOW)}, **asked))):
+            with self.subTest(name):
+                data = payload([given], NOW)
+                self.assertEqual((data["sessions"][0]["question"], data["questions"]), ("", 0))
+
     def test_awaited(self):
         long = "Long  name " * 20
         given = [state("a", name="Engine"), state("b", name=long), state("c", name="Other"),
@@ -159,12 +171,13 @@ class PayloadTest(unittest.TestCase):
             state("closed-old", closed_at=NOW - 90), state("closed-new", closed_at=NOW - 10),
             state("done-old", status="done", changed_at=1), state("done-new", status="done", changed_at=2),
             state("work-old", changed_at=1), state("work-new", changed_at=2),
+            state("work-asks", changed_at=0, question="A or B?"),
             state("wait-new", status="waiting", changed_at=2), state("wait-old", status="waiting", changed_at=1),
             state("pend-new", status="pending", changed_at=2), state("pend-old", status="pending", changed_at=1),
         ]
         given = [replace(s, row=replace(s.row, name=s.row.session_id)) for s in given]
         self.assertEqual([s["name"] for s in payload(given, NOW)["sessions"]],
-                         ["wait-old", "wait-new", "pend-old", "pend-new", "work-new", "work-old", "done-new", "done-old",
+                         ["wait-old", "wait-new", "pend-old", "pend-new", "work-asks", "work-new", "work-old", "done-new", "done-old",
                           "closed-new", "closed-old"])
 
     def test_eta_after_midnight(self):

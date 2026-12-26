@@ -40,6 +40,10 @@ class ReportCommandTest(HomeTest):
         self.assertEqual(self.run_set("working", "--background")[0], 0)
         self.assertTrue(self.states()[0].row.background)
 
+    def test_question(self):
+        self.assertEqual(self.run_set("working", "--background", "--ask", "Full run?")[0], 0)
+        self.assertEqual((self.states()[0].row.status, self.states()[0].row.question), ("working", "Full run?"))
+
     def test_working_without_estimate_gets_a_hint(self):
         for argv, missing in ((["working"], "--percent and --left"), (["working", "--percent", "40"], "--left"),
                               (["working", "--background", "--left", "1h"], None), (["working"], None)):
@@ -62,6 +66,7 @@ class ReportCommandTest(HomeTest):
         self.put(before)
         for argv in (["working", "--percent", "150"], ["working", "--percent", "-1"], ["working", "--left", "soon"],
                      ["paused"], [], ["working", "--colour", "red"], ["done", "--background"],
+                     ["waiting", "--ask", "A or B?"], ["done", "--ask", ""],
                      ["pending"], ["pending", "--on", " "], ["working", "--on", "Engine"], ["pending", "--on", "E", "--background"]):
             with self.subTest(argv):
                 code, out, err = self.run_set(*argv)

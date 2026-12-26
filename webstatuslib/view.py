@@ -61,7 +61,8 @@ def payload(states, now):
         session["awaited"] = _key(session["name"]) in awaited
         session["awaits"] = [other["id"] for other in sessions if session["dependency"] and other is not session
                              and _key(other["name"]) == _key(session["dependency"])]
-    return {"now": now, "waiting": sum(s["status"] == "waiting" for s in sessions), "sessions": sessions}
+    return {"now": now, "waiting": sum(s["status"] == "waiting" for s in sessions),
+            "questions": sum(bool(s["question"]) for s in sessions), "sessions": sessions}
 
 
 def _key(name):
@@ -82,9 +83,10 @@ def _session(state):
         "note": note, "status": status, "last_status": row.status, "percent": row.percent, "eta": row.eta,
         "estimated_at": row.estimated_at, "since": since,
         "dependency": row.dependency if status == "pending" else "",
+        "question": row.question if status == "working" else "",
     }
 
 
 def _position(session):
     since = session["since"]
-    return ORDER.index(session["status"]), since if session["status"] in ("waiting", "pending") else -since
+    return ORDER.index(session["status"]), not session["question"], since if session["status"] in ("waiting", "pending") else -since

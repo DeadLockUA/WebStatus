@@ -186,6 +186,35 @@ class EventTest(unittest.TestCase):
         for given in (stop(), event("Stop")):
             self.assertEqual(on_event(state(background=True), given, NOW).row.status, "waiting")
 
+    def test_wake_up_keeps_green_while_agents_run(self):
+        after = state(status="working", status_by="session", background=True, note="Three reviewers")
+        for _ in range(2):  # a session can be woken many times
+            after = on_event(after, prompt("Another Claude session sent a message:"), NOW)
+            after = on_event(after, stop([AGENT, SHELL]), NOW)
+            self.assertEqual((after.row.status, after.row.note), ("working", "Three reviewers"))
+        after = on_event(after, prompt("<task-notification>"), NOW)
+        self.assertEqual(on_event(after, stop([SHELL], crons=["later"]), NOW).row.status, "waiting")
+
+    def test_running_agents_alone_do_not_keep_green(self):
+        woken = on_event(state(background=True), prompt("<task-notification>"), NOW)
+        for name, before in (
+            ("never in the background", on_event(state(), prompt("<task-notification>"), NOW)),
+            ("the user wrote", on_event(woken, prompt(), NOW)),
+            ("other work was reported", report(woken, "s", "Demo", NOW, "working")),
+        ):
+            with self.subTest(name):
+                self.assertEqual(on_event(before, stop([AGENT]), NOW).row.status, "waiting")
+
+    def test_question_stays_until_the_user_writes(self):
+        before = state(background=True, question="Full run?")
+        after = on_event(on_event(before, prompt("<task-notification>"), NOW), stop([AGENT]), NOW)
+        self.assertEqual((after.row.status, after.row.question), ("working", "Full run?"))
+        self.assertEqual(on_event(after, prompt(), NOW).row.question, "")
+
+    def test_stop_without_report_names_the_question(self):
+        after = on_event(state(note="Tests run", question="Full run?"), stop(), NOW).row
+        self.assertEqual((after.status, after.note), ("waiting", "Full run? (status not reported)"))
+
     def test_stop_and_subagent_marks(self):
         before = state({"a1": mark()}, status="done")
         self.assertEqual(set(on_event(before, stop([AGENT]), NOW).marks), {"a1"})
@@ -274,6 +303,15 @@ class ReportTest(unittest.TestCase):
     def test_report_background(self):
         self.assertTrue(self.send(state(), "working", background=True).row.background)
         self.assertFalse(self.send(state(background=True), "working").row.background)
+
+    def test_report_question(self):
+        asked = self.send(state(), "working", question=" Full\nrun? ")
+        self.assertEqual(asked.row.question, "Full run?")
+        self.assertEqual(self.send(asked, "working", percent=50).row.question, "Full run?")
+        self.assertEqual(self.send(asked, "working", question="").row.question, "")
+        for status in ("waiting", "pending", "done"):
+            with self.subTest(status):
+                self.assertEqual(self.send(asked, status).row.question, "")
 
     def test_report_clears_main_mark(self):
         self.assertEqual(set(self.send(state({MAIN: mark(), "a1": mark()}), "working").marks), {"a1"})

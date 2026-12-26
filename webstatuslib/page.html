@@ -46,6 +46,11 @@ td:empty { display: none; }
 .since { font-size: .85rem; white-space: nowrap; margin-left: 6px; }
 .note { display: block; }
 .waiting .note { font-weight: 600; }
+.question { display: block; color: var(--alert); font-weight: 700; }
+.question::before { content: "Question: "; }
+.asking { outline: 3px solid var(--alert); animation: blink 1.6s ease-in-out infinite; }
+@keyframes blink { 50% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .asking { animation: none; } }
 .late { color: var(--alert); font-weight: 600; }
 .waiting { --color: var(--waiting); }
 .pending { --color: var(--pending); --ink: #1b2130; }
@@ -81,6 +86,7 @@ td:empty { display: none; }
 .card .title { font-weight: 600; overflow-wrap: anywhere; }
 .card .percent { font-weight: 700; justify-self: end; }
 .card .remark { grid-column: 1 / -1; font-size: .85rem; align-self: end; overflow-wrap: anywhere; }
+.card .asks { color: var(--alert); font-weight: 700; }
 .card .finish { grid-column: 1 / -1; font-size: .9rem; place-self: end; white-space: nowrap; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -105,6 +111,7 @@ td:empty { display: none; }
   tr { display: table-row; }
   th { text-align: left; color: var(--muted); font-size: .85rem; }
   th, td, td:empty { display: table-cell; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.asking { outline-offset: -3px; }
   td.project { border-left: 6px solid var(--color); width: 14%; }
   td.name { width: 17%; }
   td.status { width: 12%; }
@@ -174,6 +181,12 @@ function add(parent, tag, className, text) {
   return element;
 }
 
+// The page is rebuilt at every refresh; the shared clock keeps all blinking in step and without jumps.
+function blink(element) {
+  element.classList.add("asking");
+  element.style.animationDelay = -(performance.now() % 1600) + "ms";
+}
+
 function progress(session, now) {
   if (session.percent === null || session.status === "done") return "";
   return session.percent + "% (" + clock(session.estimated_at, now) + ")";
@@ -188,9 +201,11 @@ function fillForecast(cell, session, now) {
 function row(session, now) {
   const line = document.createElement("tr");
   line.className = session.status;
+  if (session.question) blink(line);
   add(line, "td", "project", session.project);
   add(line, "td", session.awaited ? "name awaited" : "name", session.name);
   const task = add(line, "td", "task", session.task);
+  if (session.question) add(task, "span", "question", session.question);
   if (session.note) add(task, "span", "note", session.note);
   const status = add(line, "td", "status");
   add(status, "span", "word", session.status);
@@ -237,9 +252,11 @@ function card(session, now) {
   box.className = "card " + session.status;
   box.title = session.project;
   paint(box, session.project);
+  if (session.question) blink(box);
   add(box, "span", "title", session.name);
   add(box, "span", "percent", session.percent === null || session.status === "done" ? "" : session.percent + "%");
   if (session.status === "closed") add(box, "span", "remark", "closed, was " + session.last_status);
+  if (session.question) add(box, "span", "remark asks", "question for you");
   if (session.dependency) {  // an arrow says the same, but not to a screen reader
     add(box, "span", session.awaits.length ? "unseen" : "remark", "Waits for: " + session.dependency);
   }
@@ -310,9 +327,12 @@ function show(data) {
   showView();
   fillBoard(data);
   byId("empty").hidden = data.sessions.length > 0;
-  byId("count").textContent = data.waiting ? data.waiting + " waiting" : "Nothing waits for you";
-  byId("count").className = data.waiting ? "some" : "";
-  document.title = (data.waiting ? "(" + data.waiting + ") " : "") + "Sessions";
+  const needs = data.waiting + data.questions, parts = [];
+  if (data.waiting) parts.push(data.waiting + " waiting");
+  if (data.questions) parts.push(data.questions + (data.questions === 1 ? " question" : " questions"));
+  byId("count").textContent = parts.join(", ") || "Nothing waits for you";
+  byId("count").className = needs ? "some" : "";
+  document.title = (needs ? "(" + needs + ") " : "") + "Sessions";
 }
 
 async function refresh() {
