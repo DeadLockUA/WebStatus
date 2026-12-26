@@ -48,6 +48,22 @@ Defender Firewall with Advanced Security", Inbound Rules, under the names `pytho
 **There is no password.** Anyone on your home network can open the page and read project names, session names and tasks. The page
 is read-only. Do not open the port to the internet.
 
+## Everyday use
+
+You do nothing special in the sessions: they report by themselves. Sessions that were open during the installation may need a
+restart first.
+
+1. Open the page and look at the top. The number in the corner says how many sessions wait for you.
+2. A red row says what is needed, for example "needs permission: Bash". Answer in that session on the PC. The page is only for
+   reading.
+3. A green row shows the forecast: `~13:58 | 40% done at 13:18` means that at 13:18 the work was 40% done and was expected to
+   finish at about 13:58. The numbers change at the next plan step, not every minute.
+4. A blue row is finished. Close the session and the row disappears.
+5. A grey row is unfinished work in a closed session. Open the session again to continue, or ignore the row: it disappears after
+   7 days.
+
+On a wide screen the same data is a table: Project, Session, Task, Status, Forecast.
+
 ## How it works
 
 Sessions report with a short command:
@@ -62,7 +78,11 @@ webstatus.py set done
 Claude Code hooks cover the rest: permission requests, question dialogs, interruptions, errors, and sessions that stop without a
 report. Texts of prompts and tool calls are never stored. The data is in `%USERPROFILE%\.claude\web-status\status.db`.
 
-Details: [design](docs/superpowers/specs/2026-12-26-web-status-design.md), [hook behavior](docs/probe-results.md).
+More:
+
+- [What was built and why](docs/project-overview.md)
+- [Design](docs/superpowers/specs/2026-12-26-web-status-design.md)
+- [Hook behavior](docs/probe-results.md)
 
 ## When something looks wrong
 
