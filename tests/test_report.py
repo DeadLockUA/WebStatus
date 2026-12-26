@@ -40,6 +40,18 @@ class ReportCommandTest(HomeTest):
         self.assertEqual(self.run_set("working", "--background")[0], 0)
         self.assertTrue(self.states()[0].row.background)
 
+    def test_working_without_estimate_gets_a_hint(self):
+        for argv, missing in ((["working"], "--percent and --left"), (["working", "--percent", "40"], "--left"),
+                              (["working", "--background", "--left", "1h"], None), (["working"], None)):
+            with self.subTest(argv):
+                code, out, err = self.run_set(*argv)
+                self.assertEqual((code, err, out.splitlines()[0]), (0, "", "working"))
+                self.assertEqual(out.splitlines()[1:], [f"No {missing} yet: {report.HINT}"] if missing else [])
+
+    def test_no_hint_for_stopped_work(self):
+        for argv in (["pending", "--on", "Engine"], ["waiting"], ["done"]):
+            self.assertEqual(self.run_set(*argv)[1], argv[0] + "\n")
+
     def test_pending(self):
         self.assertEqual(self.run_set("pending", "--on", "Engine")[:2], (0, "pending\n"))
         row = self.states()[0].row

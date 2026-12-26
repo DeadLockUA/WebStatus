@@ -75,7 +75,7 @@ Sessions report with a short command:
 
 ```
 webstatus.py set working --task "Checkout page" --percent 40 --left 40m
-webstatus.py set working --background --note "Two reviewers are running"
+webstatus.py set working --background --percent 60 --left 1h30m --note "Two reviewers are running"
 webstatus.py set pending --on "Main project" --note "Its test run"
 webstatus.py set waiting --note "Pick a sound: A or B?"
 webstatus.py set done
@@ -94,6 +94,7 @@ More:
 
 - **"status not reported"**: the session stopped without saying why. Open it and look. A session that has never reported gets
   a reminder with your next message.
+- **No progress or forecast:** the session has not given an estimate. The command asks it for one after each such report.
 - **The page does not open:** check that the PC is awake, then the firewall command and the network type. On the PC itself,
   `http://localhost:8787` must work.
 - **A session is missing:** it appears after your first message in it. Runs without a window (`claude -p`) are not shown.

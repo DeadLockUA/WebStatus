@@ -77,7 +77,7 @@ A row is written when the status changes and when a noticeable step of the plan 
 
 ```
 webstatus set working --task "Engine sound" --percent 40 --left 40m
-webstatus set working --background --note "Two reviewers are running"
+webstatus set working --background --percent 60 --left 1h30m --note "Two reviewers are running"
 webstatus set pending --on "Main project" --note "Its test run"
 webstatus set waiting --task "Engine sound" --note "Pick firing order: A or B?"
 webstatus set done
@@ -91,7 +91,9 @@ webstatus set done
 - Omitted options keep their previous value, except `--note`, which is cleared by each report. A new task, or work after
   `done`, starts without a forecast.
 - `--percent` also records the moment of the estimate; `--left` does so when there is no percentage.
-- The percentage is based on finished steps. A task without steps gets one estimate at the start, or none.
+- The percentage is based on finished steps. Percentage and remaining time belong in every
+  `working` report, also as a rough estimate, and are left out only if they would be a pure guess. **[user]** If the row has
+  none, the command says so in one more line of its output.
 - Task and note are written in English and are one short line each. Longer text is cut at 120 characters.
 
 ### Global rule

@@ -8,11 +8,13 @@ Only the main session reports its status, never a subagent. Run in Bash:
 - Before ending EVERY turn, also a turn started by a background task or another session, exactly one of:
   - `COMMAND set waiting --note "WHAT YOU NEED"`: the user must answer, check, choose or approve anything. In doubt, this one.
   - `COMMAND set done`: the task is complete and the user has nothing left to do.
-  - `COMMAND set working --background --note "WHAT RUNS"`: only background work remains, and it will wake this session.
-  - `COMMAND set pending --on "SESSION" --note "WHAT FOR"`: the user is not needed, but the work cannot go on until another
+  - `COMMAND set working --background --percent N --left 40m --note "WHAT RUNS"`: only background work remains, and it will wake this session.
+  - `COMMAND set pending --on "SESSION" --percent N --note "WHAT FOR"`: the user is not needed, but the work cannot go on until another
     session finishes or answers. SESSION: the name of that session, exactly as it is shown, in any language.
 
-TASK and notes: English, one short line. Percent: finished steps out of all; leave out percent and time if there is no basis.
+TASK and notes: English, one short line. Give percent and time left in EVERY `working` report, also a rough estimate; leave them out
+only if it would be a pure guess. Percent: finished steps out of all. Time left: until the whole task is finished, with the
+waiting for tests and other runs; it goes into `--left`, not into the note.
 Do not mention these reports to the user.
 """
 

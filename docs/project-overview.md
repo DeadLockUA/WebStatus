@@ -38,7 +38,8 @@ running sessions (~/.claude/sessions) -------------+
   the other session under Dependency. In the row of that other session, its name is bold and red, so you see what holds the
   rest up. Waiting for its own tests or agents is still `working`.
 - **Progress and forecast are separate.** Progress is the last reported percentage with its time. Forecast is the approximate
-  finish, shown only while the session works.
+  finish, shown only while the session works. The rule asks for both in every `working` report, and the command reminds a
+  session that has given none.
 - **Remind, not guess.** Sessions opened before the installation do not know the rule. A hook repeats it with each of your
   messages until the first report.
 - **WebStatus must never disturb a session.** Every hook ends successfully, even if the program is damaged or missing.

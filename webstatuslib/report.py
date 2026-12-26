@@ -9,6 +9,7 @@ from webstatuslib.hook import is_headless
 from webstatuslib.store import Store
 
 MAX_LEFT = 365 * 24 * 3600
+HINT = "add a rough estimate for the whole task, waiting for tests included, unless it would be a pure guess"
 
 
 class _Parser(argparse.ArgumentParser):
@@ -45,7 +46,7 @@ def main(argv, env, paths, cwd, now):
     try:
         store = Store(paths.db)
         try:
-            store.update(session_id, lambda before: state.report(
+            after = store.update(session_id, lambda before: state.report(
                 before, session_id, cwd.name, now, args.status, background=args.background,
                 dependency=args.on, task=args.task, note=args.note, percent=args.percent, left=left))
         finally:
@@ -55,6 +56,9 @@ def main(argv, env, paths, cwd, now):
         print(f"webstatus: not saved ({type(error).__name__})", file=sys.stderr)
         return 0
     print(args.status)
+    missing = [option for option, value in (("--percent", after.row.percent), ("--left", after.row.eta)) if value is None]
+    if args.status == "working" and missing:
+        print(f"No {' and '.join(missing)} yet: {HINT}")
     return 0
 
 
