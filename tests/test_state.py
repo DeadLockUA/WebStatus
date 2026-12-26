@@ -67,7 +67,8 @@ class EventTest(unittest.TestCase):
 
     def test_wake_up_keeps_question(self):
         before = state({MAIN: mark()}, status="waiting", status_by="session", note="A or B?")
-        for text in ("<task-notification>\n<task-id>x", '<agent-message from="a1">', "Another Claude session sent a message:"):
+        for text in ("<task-notification>\n<task-id>x", '<agent-message from="a1">', '<cross-session-message from="uds:x">',
+                     "Another Claude session sent a message:"):
             with self.subTest(text):
                 self.assertEqual(on_event(before, prompt(text), NOW), before)
 
@@ -208,6 +209,12 @@ class EventTest(unittest.TestCase):
                 self.assertEqual(after.row.status, "working")
                 after = on_event(on_event(after, prompt(AGENT_ENDED), NOW), stop(tasks), NOW)
                 self.assertEqual((after.row.status, after.row.note), ("waiting", "Tests run (status not reported)"))
+
+    def test_message_from_another_session_keeps_green(self):
+        before = state(status_by="session", background=True, note="Tests run", question="A or B?")
+        after = on_event(before, prompt('<cross-session-message from="uds:x" from-name="Demo">'), NOW)
+        after = on_event(after, stop([AGENT]), NOW).row
+        self.assertEqual((after.status, after.note, after.question), ("working", "Tests run", "A or B?"))
 
     def test_waiting_agent_alone_does_not_keep_green(self):
         woken = on_event(state(background=True), prompt(AGENT_WAITS), NOW)

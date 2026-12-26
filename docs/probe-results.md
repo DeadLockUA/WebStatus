@@ -16,7 +16,9 @@ ids, never prompt text. These facts are the basis of `webstatuslib/state.py` and
 - Background task: the prompt starts with `<task-notification>`.
 - An agent that ends its turn while its own background work runs also sends a `<task-notification>` with status `completed`. Only the
   summary tells it from a finished one: `Agent "NAME" is waiting on its own background work`. It notifies again later.
-- Message from an agent or another session: the prompt starts with `<agent-message from=`. It can arrive in the middle of a turn.
+- Message from an agent: the prompt starts with `<agent-message from=`. It can arrive in the middle of a turn.
+- Message from another session: `<cross-session-message from=`. Seen in the queue of a session log, not in a hook event; the status
+  that WebStatus recorded for that session fits it.
 - Timer (`CronCreate`, `ScheduleWakeup`): the plain prompt text, with no marker. The same text is listed in `session_crons` of the
   preceding `Stop`, so a hash of it identifies the wake-up.
 - A real user prompt can also start with a tag, for example `<browser_instruction>`. A leading `<` alone proves nothing.
