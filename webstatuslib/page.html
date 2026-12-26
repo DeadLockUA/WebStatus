@@ -118,7 +118,7 @@ td:empty { display: none; }
 <body>
 <main>
 <header><h1>Sessions</h1>
-<nav class="tabs" aria-label="View"><button type="button" data-view="table">Table</button><button type="button" data-view="board">Board</button></nav>
+<nav class="tabs" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button></nav>
 <span id="count" role="status"></span></header>
 <p id="problem" role="alert" hidden></p>
 <table id="table" hidden>
@@ -288,7 +288,7 @@ function drawArrows() {
   byId("links").replaceChildren(...links);
 }
 
-let view = recall("view") === "board" ? "board" : "table";
+let view = "board";  // the page always opens with the board
 
 function showView() {
   const some = last !== null && last.sessions.length > 0;
@@ -300,7 +300,6 @@ function showView() {
 for (const tab of document.querySelectorAll("[data-view]")) {
   tab.addEventListener("click", () => {
     view = tab.dataset.view;
-    remember("view", view);
     showView();
   });
 }

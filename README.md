@@ -55,7 +55,8 @@ is read-only. Do not open the port to the internet.
 You do nothing special in the sessions: they report by themselves. Sessions that were open during the installation are
 reminded of it with your next message.
 
-1. Open the page and look at the top. The number in the corner says how many sessions wait for you.
+1. Open the page and look at the top. The number in the corner says how many sessions wait for you. The next points describe
+   the Table tab; the [Board](#board) is described below.
 2. A red row says what is needed, for example "needs permission: Bash". Answer in that session on the PC. The page is only for
    reading.
 3. A yellow row waits for another session. Dependency (on a phone: "Waits for") says which one, and the name of
@@ -71,7 +72,7 @@ On a wide screen the same data is a table: Project, Session, Task, Status, Depen
 
 ### Board
 
-The Board tab shows the same sessions as cards in four columns. Closed sessions are in Done, pale, with "closed, was working".
+The page opens with the Board tab. It shows the same sessions as cards in four columns. Closed sessions are in Done, pale, with "closed, was working".
 
 ![The Board tab](docs/images/board.png)
 

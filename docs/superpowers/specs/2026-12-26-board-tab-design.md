@@ -11,7 +11,7 @@ and which session it waits for.
 
 ## Goals
 
-- Two tabs: Table (the present page, unchanged) and Board. **[user]** The browser remembers the last open tab. **[proposed]**
+- Two tabs: Board and Table (the earlier page, unchanged). The page always opens with Board. **[user]**
 - Four columns: In progress, Pending, Waiting, Done. **[user]**
 
   | Column | Sessions |
