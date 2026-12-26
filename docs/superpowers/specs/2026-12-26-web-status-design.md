@@ -127,7 +127,7 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 | `PreToolUse` for `AskUserQuestion` and `ExitPlanMode` | Sets a mark for its agent: "question for you". |
 | `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `pending`, `waiting` or `done` reported by the session stays. |
 | `SubagentStop` | Removes the marks of that subagent. |
-| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty, or if the session was woken from such a state and `background_tasks` still lists an agent. Otherwise sets `waiting` with "status not reported", in addition to an open question or an earlier note. |
+| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty, or if the session was woken from such a state and `background_tasks` still lists an agent or the last task notification said that an agent "is waiting on its own background work". Otherwise sets `waiting` with "status not reported", in addition to an open question or an earlier note. |
 | `StopFailure` | Sets `waiting` with the error type, for example "stopped: rate_limit". If Claude Code resumes by itself, the next tool activity makes the row green. |
 | `Interrupt` | Removes the marks of the main agent; a background agent may still be blocked. Sets `waiting` with the note "interrupted". |
 | `SessionEnd` | Reason `clear`: deletes the row, because the user dropped that conversation on purpose. Any other reason: records the closing time. |
@@ -167,7 +167,8 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 - One SQLite file for all sessions: `~/.claude/web-status/status.db`. SQLite lets many sessions write at the same time.
 - One row per session: session id, project, reported status and who set it, `--background` flag, task, note, percent,
   expected finish, time of the estimate, time of the last status change, closing time, the session it waits
-  for, whether it has ever reported, whether it was woken from background work, its question.
+  for, whether it has ever reported, whether it was woken from background work, its question,
+  whether an agent waits for its own background work.
 - Marks are stored separately, one per blocked agent of a session.
 - Project is the name of the folder where the session was first seen. A git worktree appears under its own folder name.
 - The session name comes from Claude Code's session file and is stored with the row, so that a closed session keeps it.

@@ -109,8 +109,8 @@ More:
 
 ## When something looks wrong
 
-- **"status not reported"**: the session stopped without saying why. (If it was woken while its background agents still run, it
-  stays green.) Open it and look. A session that has never reported gets
+- **"status not reported"**: the session stopped without saying why. (If it was woken while its background agents still run or
+  wait for their own background work, it stays green.) Open it and look. A session that has never reported gets
   a reminder with your next message.
 - **No progress or forecast:** the session has not given an estimate. The command asks it for one after each such report.
 - **The page does not open:** check that the PC is awake, then the firewall command and the network type. On the PC itself,

@@ -10,13 +10,14 @@ SCHEMA = f"""
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS sessions ({", ".join(COLUMNS)}, PRIMARY KEY (session_id));
 CREATE TABLE IF NOT EXISTS marks (session_id, agent_id, kind, text, created, PRIMARY KEY (session_id, agent_id));
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 COMMIT;
 """
 
 UPGRADES = {  # version of an older file -> the columns that the next version added
     1: ("dependency DEFAULT ''", "reported DEFAULT 0"),
     2: ("woken DEFAULT 0", "question DEFAULT ''"),
+    3: ("agent_waits DEFAULT 0",),
 }
 
 
@@ -89,6 +90,7 @@ class Store:
         values["background"] = bool(values["background"])
         values["reported"] = bool(values["reported"])
         values["woken"] = bool(values["woken"])
+        values["agent_waits"] = bool(values["agent_waits"])
         values["timers"] = tuple(json.loads(values["timers"]))
         marks = self._db.execute("SELECT agent_id, kind, text, created FROM marks WHERE session_id = ?", (session_id,))
         return State(Row(**values), {agent: Mark(*rest) for agent, *rest in marks})

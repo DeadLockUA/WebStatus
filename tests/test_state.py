@@ -7,6 +7,9 @@ NOW = 1_000_000.0
 FORECAST = {"percent": 40, "eta": NOW + 600, "estimated_at": NOW - 60}
 AGENT = {"type": "subagent", "id": "a1", "status": "running"}
 SHELL = {"type": "shell", "id": "s1", "status": "running"}
+AGENT_WAITS = ("<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n"
+               '<summary>Agent "Tests" is waiting on its own background work</summary>\n</task-notification>')
+AGENT_ENDED = '<task-notification>\n<summary>Agent "Tests" finished</summary>\n</task-notification>'
 
 
 def row(**fields):
@@ -194,6 +197,27 @@ class EventTest(unittest.TestCase):
             self.assertEqual((after.row.status, after.row.note), ("working", "Three reviewers"))
         after = on_event(after, prompt("<task-notification>"), NOW)
         self.assertEqual(on_event(after, stop([SHELL], crons=["later"]), NOW).row.status, "waiting")
+
+    def test_agent_that_waits_for_its_own_work_keeps_green(self):
+        before = state(status_by="session", background=True, note="Tests run")
+        for tasks in ((), (SHELL,)):  # the agent itself is no longer listed as running
+            with self.subTest(tasks=tasks):
+                after = on_event(on_event(before, prompt(AGENT_WAITS), NOW), stop(tasks), NOW)
+                self.assertEqual((after.row.status, after.row.note), ("working", "Tests run"))
+                after = on_event(on_event(after, prompt("Another Claude session sent a message:"), NOW), stop(tasks), NOW)
+                self.assertEqual(after.row.status, "working")
+                after = on_event(on_event(after, prompt(AGENT_ENDED), NOW), stop(tasks), NOW)
+                self.assertEqual((after.row.status, after.row.note), ("waiting", "Tests run (status not reported)"))
+
+    def test_waiting_agent_alone_does_not_keep_green(self):
+        woken = on_event(state(background=True), prompt(AGENT_WAITS), NOW)
+        for name, before in (
+            ("never in the background", on_event(state(), prompt(AGENT_WAITS), NOW)),
+            ("the user wrote", on_event(woken, prompt(), NOW)),
+            ("the user quoted it", on_event(state(background=True), prompt("Why? " + AGENT_WAITS), NOW)),
+        ):
+            with self.subTest(name):
+                self.assertEqual(on_event(before, stop([SHELL]), NOW).row.status, "waiting")
 
     def test_running_agents_alone_do_not_keep_green(self):
         woken = on_event(state(background=True), prompt("<task-notification>"), NOW)

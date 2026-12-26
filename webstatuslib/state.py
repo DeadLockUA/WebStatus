@@ -9,6 +9,7 @@ from pathlib import PureWindowsPath
 MAIN = "main"  # agent id of the main agent
 QUESTION_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 WAKE_UP_PREFIXES = ("<task-notification>", "<agent-message from=", "Another Claude session sent a message")
+AGENT_WAITS = "is waiting on its own background work</summary>"  # in a task notification: the agent has not finished yet
 NOT_REPORTED = "status not reported"
 TEXT_LIMIT = 120
 
@@ -34,6 +35,7 @@ class Row:
     reported: bool = False  # the session has reported its status at least once
     woken: bool = False  # it said that background work goes on, was woken since, and has not reported again
     question: str = ""  # for the user, while the work goes on; stays until the user writes or the session reports
+    agent_waits: bool = False  # the last task notification said that an agent waits for its own background work
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,8 @@ def _on_prompt(state, event, now):
         if row is None:
             return state
         row = replace(row, woken=row.woken or row.background, background=False, closed_at=None, closed_by="")
+        if prompt.lstrip().startswith("<task-notification>"):
+            row = replace(row, agent_waits=AGENT_WAITS in prompt)
         if row.status == "pending":  # it runs again, so it has to say anew what it waits for
             row = _set(row, "working", "hook", now)
         return replace(state, row=row)
@@ -157,7 +161,7 @@ def _on_stop(state, event, now):
     agents_run = any(task.get("type") not in ("shell", "monitor") for task in tasks)
     marks = _without(state.marks, MAIN) if agents_run else {}
     row = replace(state.row, timers=tuple(prompt_digest(str(cron.get("prompt") or "")) for cron in crons))
-    goes_on = (row.background and (tasks or crons)) or (row.woken and agents_run)
+    goes_on = (row.background and (tasks or crons)) or (row.woken and (agents_run or row.agent_waits))
     if row.status == "working" and not goes_on:
         known = row.question or row.note
         note = f"{known} ({NOT_REPORTED})" if known else NOT_REPORTED
