@@ -8,6 +8,7 @@ phone and see which sessions wait for you.
 | Status | Meaning |
 |---|---|
 | **Waiting** (red) | The work is stopped and needs you: a question, a permission, a review, an error. |
+| **Pending** (yellow) | The session waits for another session, named under Dependency. Nothing is needed from you. |
 | **Working** (green) | The work goes on. Nothing is needed from you. |
 | **Done** (blue) | The task is complete. The row disappears when you close the session. |
 | **Closed** (grey) | The session was closed before the task was done. The row stays for 7 days. |
@@ -50,8 +51,8 @@ is read-only. Do not open the port to the internet.
 
 ## Everyday use
 
-You do nothing special in the sessions: they report by themselves. Sessions that were open during the installation may need a
-restart first.
+You do nothing special in the sessions: they report by themselves. Sessions that were open during the installation are
+reminded of it with your next message.
 
 1. Open the page and look at the top. The number in the corner says how many sessions wait for you.
 2. A red row says what is needed, for example "needs permission: Bash". Answer in that session on the PC. The page is only for
@@ -62,7 +63,7 @@ restart first.
 5. A grey row is unfinished work in a closed session. Open the session again to continue, or ignore the row: it disappears after
    7 days.
 
-On a wide screen the same data is a table: Project, Session, Task, Status, Forecast.
+On a wide screen the same data is a table: Project, Session, Task, Status, Dependency, Forecast.
 
 ## How it works
 
@@ -71,6 +72,7 @@ Sessions report with a short command:
 ```
 webstatus.py set working --task "Checkout page" --percent 40 --left 40m
 webstatus.py set working --background --note "Two reviewers are running"
+webstatus.py set pending --on "Main project" --note "Its test run"
 webstatus.py set waiting --note "Pick a sound: A or B?"
 webstatus.py set done
 ```
@@ -86,7 +88,8 @@ More:
 
 ## When something looks wrong
 
-- **"status not reported"**: the session stopped without saying why. Open it and look.
+- **"status not reported"**: the session stopped without saying why. Open it and look. A session that has never reported gets
+  a reminder with your next message.
 - **The page does not open:** check that the PC is awake, then the firewall command and the network type. On the PC itself,
   `http://localhost:8787` must work.
 - **A session is missing:** it appears after your first message in it. Runs without a window (`claude -p`) are not shown.

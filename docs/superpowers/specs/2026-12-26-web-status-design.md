@@ -56,6 +56,7 @@ Success: a glance at the phone answers "does anything wait for me, and when will
 | Status | Color | Meaning |
 |---|---|---|
 | `working` | green | Work goes on. Nothing is needed from the user. **[user]** |
+| `pending` | yellow | The session waits for another session. Nothing is needed from the user. **[user]** |
 | `waiting` | red | Work is stopped and needs the user's attention. **[user]** |
 | `done` | blue | The task is complete and no further action is needed. **[user]** |
 | closed | grey | The window was closed before the task was done. **[user]** |
@@ -64,6 +65,7 @@ Rules:
 
 - Any doubt means `waiting`. If the user is asked to check, choose or approve anything, the status is not `done`.
 - A session that waits for its own background agents or commands is `working`, but it has to say so (see `--background`).
+- `pending` names the session it waits for. The name is shown only while the row is pending. **[user]**
 - Every status is also written as a word, so color is never the only signal.
 
 ## When a row is written
@@ -75,6 +77,7 @@ A row is written when the status changes and when a noticeable step of the plan 
 ```
 webstatus set working --task "Engine sound" --percent 40 --left 40m
 webstatus set working --background --note "Two reviewers are running"
+webstatus set pending --on "Main project" --note "Its test run"
 webstatus set waiting --task "Engine sound" --note "Pick firing order: A or B?"
 webstatus set done
 ```
@@ -109,12 +112,12 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 |---|---|
 | `SessionStart` | An existing row of this session is no longer closed. Creates no row. |
 | User prompt | Creates the row if needed, sets `working`, removes the marks of the main agent and the `--background` flag. After `done`, clears task, note and forecast. Otherwise keeps task and forecast. |
-| Wake-up | Removes the `--background` flag. Changes nothing else: an open question stays red, a finished task stays blue until the session reports. |
+| Wake-up | Removes the `--background` flag. Turns `pending` into `working`, so the session has to report again. Changes nothing else: an open question stays red, a finished task stays blue until the session reports. |
 | `PermissionRequest` | Sets a mark for its agent: "needs permission: TOOL". |
 | `PreToolUse` for `AskUserQuestion` and `ExitPlanMode` | Sets a mark for its agent: "question for you". |
 | `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `waiting` or `done` reported by the session stays. |
 | `SubagentStop` | Removes the marks of that subagent. |
-| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty. Otherwise sets `waiting` with "status not reported", in addition to an earlier note. |
+| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty. Otherwise sets `waiting` with "status not reported", in addition to an earlier note. |
 | `StopFailure` | Sets `waiting` with the error type, for example "stopped: rate_limit". If Claude Code resumes by itself, the next tool activity makes the row green. |
 | `Interrupt` | Removes the marks of the main agent; a background agent may still be blocked. Sets `waiting` with the note "interrupted". |
 | `SessionEnd` | Reason `clear`: deletes the row, because the user dropped that conversation on purpose. Any other reason: records the closing time. |
@@ -129,7 +132,9 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
   session is unknown, it is shown.
 - Known limits: after a permission is granted, the row stays red until that tool finishes. A new kind of wake-up that is
   not recognized counts as a user prompt until the next `Stop`.
-- Hooks print nothing, always exit with code 0, never block a tool or a turn, and have a short timeout. Errors go to a
+- A session that has never reported its status gets the rule as a reminder with each user prompt, until its first report.
+  Sessions opened before the installation do not know the rule otherwise. **[user]**
+- Hooks print nothing else, always exit with code 0, never block a tool or a turn, and have a short timeout. Errors go to a
   small log file with a size limit.
 - Prompt text and tool input are never stored. A timer's prompt looks like a user prompt, so `Stop` stores a short hash of
   each prompt in `session_crons`, and a prompt with the same hash is a wake-up (see [probe results](../../probe-results.md)).
@@ -159,7 +164,7 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 ## Page
 
 On a phone each session is a card; on a wide screen the same data is a table with the columns Project, Session, Task,
-Status, Forecast.
+Status, Dependency, Forecast.
 
 ```
 Sessions                    2 waiting
@@ -180,7 +185,7 @@ CLOSED   home-server        2 days ago
          was: working, 60% at 18:20
 ```
 
-- Order: waiting, working, done, closed. The longest waiting comes first; in the other groups, the latest change.
+- Order: waiting, pending, working, done, closed. The longest waiting or pending comes first; in the other groups, the latest change.
 - Forecast shows the expected finish, the percentage done, and when that estimate was made. **[user]** A date is added when
   it is not today.
 - When the expected time has passed, a working row says "expected 14:30, 25 min late".
@@ -208,7 +213,7 @@ One installer command, safe to repeat, and an uninstaller that reverses it. The 
 4. registers the start at logon;
 5. prints the address for the phone, and the firewall command, which needs administrator rights and is run by the user.
 
-Sessions already open may need a restart to pick up the rule and hooks.
+Hooks apply to open sessions at once; the reminder gives them the rule.
 
 ## Checks
 

@@ -40,11 +40,17 @@ class ReportCommandTest(HomeTest):
         self.assertEqual(self.run_set("working", "--background")[0], 0)
         self.assertTrue(self.states()[0].row.background)
 
+    def test_pending(self):
+        self.assertEqual(self.run_set("pending", "--on", "Engine")[:2], (0, "pending\n"))
+        row = self.states()[0].row
+        self.assertEqual((row.status, row.dependency), ("pending", "Engine"))
+
     def test_bad_input(self):
         before = State(Row(session_id="s", project="Demo", task="T"), {})
         self.put(before)
         for argv in (["working", "--percent", "150"], ["working", "--percent", "-1"], ["working", "--left", "soon"],
-                     ["paused"], [], ["working", "--colour", "red"], ["done", "--background"]):
+                     ["paused"], [], ["working", "--colour", "red"], ["done", "--background"],
+                     ["pending"], ["pending", "--on", " "], ["working", "--on", "Engine"], ["pending", "--on", "E", "--background"]):
             with self.subTest(argv):
                 code, out, err = self.run_set(*argv)
                 self.assertEqual((code, out, err.count("\n")), (2, "", 1), err)

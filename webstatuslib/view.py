@@ -6,7 +6,7 @@ from webstatuslib.state import State
 CLOSED_AFTER = 30  # seconds without a live process
 LONGEST_GAP = 15  # after a longer pause between two looks, absences are counted anew
 KEEP_CLOSED = 7 * 24 * 3600
-ORDER = ("waiting", "working", "done", "closed")
+ORDER = ("waiting", "pending", "working", "done", "closed")
 
 
 class Reconciler:
@@ -72,9 +72,10 @@ def _session(state):
         "id": row.session_id[:8], "project": row.project, "name": row.name or row.session_id[:8], "task": row.task,
         "note": note, "status": status, "last_status": row.status, "percent": row.percent, "eta": row.eta,
         "estimated_at": row.estimated_at, "since": since,
+        "dependency": row.dependency if status == "pending" else "",
     }
 
 
 def _position(session):
     since = session["since"]
-    return ORDER.index(session["status"]), since if session["status"] == "waiting" else -since
+    return ORDER.index(session["status"]), since if session["status"] in ("waiting", "pending") else -since

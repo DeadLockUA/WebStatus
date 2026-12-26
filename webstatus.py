@@ -12,6 +12,7 @@ def main(argv):
     command, rest = (argv[0] if argv else ""), argv[1:]
     if command == "hook":
         from webstatuslib import hook
+        sys.stdout.reconfigure(encoding="utf-8")  # the reminder contains a path
         return hook.main(sys.stdin.buffer.read(), os.environ, paths, time.time())
     if command == "set":
         from webstatuslib import report

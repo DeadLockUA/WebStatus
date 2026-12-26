@@ -15,6 +15,7 @@ import sys
 import winreg
 from pathlib import Path
 
+from webstatuslib import rule
 from webstatuslib.paths import Paths
 from webstatuslib.server import PORT, stop_server
 
@@ -22,20 +23,6 @@ EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
           "StopFailure", "Interrupt", "SessionEnd")
 MATCHERS = {"PreToolUse": "AskUserQuestion|ExitPlanMode"}
 BEGIN, END = "<!-- webstatus:begin -->", "<!-- webstatus:end -->"
-RULE = BEGIN + """
-## Session status page
-
-Only the main session reports its status, never a subagent. Run in Bash:
-
-- Work starts, or a noticeable plan step is finished: `COMMAND set working --task "TASK" --percent N --left 40m`
-- Before ending EVERY turn, also a turn started by a background task, exactly one of:
-  - `COMMAND set waiting --note "WHAT YOU NEED"`: the user must answer, check, choose or approve anything. In doubt, this one.
-  - `COMMAND set done`: the task is complete and the user has nothing left to do.
-  - `COMMAND set working --background --note "WHAT RUNS"`: only background work remains, and it will wake this session.
-
-TASK and notes: English, one short line. Percent: finished steps out of all; leave out percent and time if there is no basis.
-Do not mention these reports to the user.
-""" + END
 # Runs the hook without ever failing: Claude Code treats exit code 2, which Python returns for a missing file, as "block".
 LAUNCHER = """import sys
 try:
@@ -71,7 +58,7 @@ class Autostart:
 def install(paths, source, python, autostart):
     settings, rules = _read_settings(paths), _read_rules(paths)
     new_settings = _add_to_settings(_remove_from_settings(settings, paths), paths)
-    new_rules = _add_rule(rules, RULE.replace("COMMAND", _command(paths)))
+    new_rules = _add_rule(rules, f"{BEGIN}\n{rule.text(paths)}{END}")
 
     _copy_program(source, paths.app)
     if new_settings != settings:
@@ -85,7 +72,7 @@ def install(paths, source, python, autostart):
     autostart.enable(server_command(paths, python))
 
     lines = [
-        "WebStatus is installed. Sessions that are already open may need a restart to follow the new rule.",
+        "WebStatus is installed. Sessions that are already open get the new rule with your next message.",
         f"Page: http://{_own_address()}:{PORT}",
         "To let the phone in, run this once in PowerShell as administrator:",
         "  " + FIREWALL,
@@ -118,20 +105,11 @@ def uninstall(paths, autostart, delete_data=False):
 
 
 def server_command(paths, python):
-    return f'"{Path(python).with_name("pythonw.exe")}" "{_script(paths)}" serve'
-
-
-def _script(paths):
-    return paths.app / "webstatus.py"
-
-
-def _command(paths):
-    script = _script(paths).as_posix()
-    return f'python "{script}"' if " " in script else f"python {script}"
+    return f'"{Path(python).with_name("pythonw.exe")}" "{rule.script(paths)}" serve'
 
 
 def _permission(paths):
-    return f"Bash({_command(paths)} set:*)"
+    return f"Bash({rule.command(paths)} set:*)"
 
 
 def _read(path):
@@ -209,15 +187,15 @@ def _remove_from_settings(settings, paths):
     return result
 
 
-def _add_rule(text, rule):
+def _add_rule(text, block):
     newline = "\r\n" if "\r\n" in text else "\n"
-    rule = rule.replace("\n", newline)
+    block = block.replace("\n", newline)
     if BEGIN in text:
         start, end = text.index(BEGIN), text.index(END) + len(END)
-        return text[:start] + rule + text[end:]
+        return text[:start] + block + text[end:]
     if text and not text.endswith("\n"):
         text += newline
-    return text + (newline if text else "") + rule + newline
+    return text + (newline if text else "") + block + newline
 
 
 def _copy_program(source, app):

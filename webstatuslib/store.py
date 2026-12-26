@@ -10,7 +10,7 @@ SCHEMA = f"""
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS sessions ({", ".join(COLUMNS)}, PRIMARY KEY (session_id));
 CREATE TABLE IF NOT EXISTS marks (session_id, agent_id, kind, text, created, PRIMARY KEY (session_id, agent_id));
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 COMMIT;
 """
 
@@ -28,8 +28,23 @@ class Store:
             if self._db.execute("PRAGMA user_version").fetchone()[0] == 0:
                 self._db.execute("PRAGMA journal_mode = WAL")
                 self._db.executescript(SCHEMA)
+            self._upgrade()
         except BaseException:
             self._db.close()
+            raise
+
+    def _upgrade(self):
+        if self._db.execute("PRAGMA user_version").fetchone()[0] != 1:
+            return
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            if self._db.execute("PRAGMA user_version").fetchone()[0] == 1:  # no other process was faster
+                self._db.execute("ALTER TABLE sessions ADD COLUMN dependency DEFAULT ''")
+                self._db.execute("ALTER TABLE sessions ADD COLUMN reported DEFAULT 0")
+                self._db.execute("PRAGMA user_version = 2")
+            self._db.execute("COMMIT")
+        except BaseException:
+            self._db.execute("ROLLBACK")
             raise
 
     def close(self):
@@ -43,7 +58,7 @@ class Store:
             self._db.execute("COMMIT")
 
     def update(self, session_id, change):
-        """Replace the state of one session with change(state), as one step."""
+        """Replace the state of one session with change(state), as one step. Returns the new state."""
         self._db.execute("BEGIN IMMEDIATE")
         try:
             before = self._load(session_id)
@@ -51,6 +66,7 @@ class Store:
             if after != before:
                 self._save(session_id, after)
             self._db.execute("COMMIT")
+            return after
         except BaseException:
             self._db.execute("ROLLBACK")
             raise
@@ -64,6 +80,7 @@ class Store:
             return State(None, {})
         values = dict(zip(COLUMNS, found))
         values["background"] = bool(values["background"])
+        values["reported"] = bool(values["reported"])
         values["timers"] = tuple(json.loads(values["timers"]))
         marks = self._db.execute("SELECT agent_id, kind, text, created FROM marks WHERE session_id = ?", (session_id,))
         return State(Row(**values), {agent: Mark(*rest) for agent, *rest in marks})
@@ -74,7 +91,7 @@ class Store:
         if state.row is None:
             return
         values = [json.dumps(value) if isinstance(value, tuple) else value for value in astuple(state.row)]
-        self._db.execute(f"INSERT INTO sessions VALUES ({', '.join('?' * len(values))})", values)
+        self._db.execute(f"INSERT INTO sessions ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(values))})", values)
         self._db.executemany(
             "INSERT INTO marks VALUES (?, ?, ?, ?, ?)",
             [(session_id, agent, mark.kind, mark.text, mark.created) for agent, mark in state.marks.items()],

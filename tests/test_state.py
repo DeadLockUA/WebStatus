@@ -76,6 +76,30 @@ class EventTest(unittest.TestCase):
         after = on_event(state(background=True), prompt("<task-notification>"), NOW).row
         self.assertEqual((after.status, after.background), ("working", False))
 
+    def test_pending_survives_stop(self):
+        before = state(status="pending", status_by="session", dependency="Engine")
+        self.assertEqual(on_event(before, stop(), NOW), before)
+
+    def test_wake_up_ends_pending(self):
+        before = state(status="pending", status_by="session", dependency="Engine", note="Tests")
+        after = on_event(before, prompt("Another Claude session sent a message:"), NOW)
+        self.assertEqual((after.row.status, after.row.dependency, after.row.changed_at), ("working", "", NOW))
+        self.assertEqual(on_event(after, stop(), NOW).row.status, "waiting")
+
+    def test_other_changes_end_pending(self):
+        before = state(status="pending", status_by="session", dependency="Engine")
+        for happened, status in ((prompt(), "working"), (event("Interrupt"), "waiting"), (event("StopFailure"), "waiting")):
+            with self.subTest(happened["hook_event_name"]):
+                after = on_event(before, happened, NOW).row
+                self.assertEqual((after.status, after.dependency), (status, ""))
+
+    def test_report_sets_and_clears_dependency(self):
+        before = report(State(None, {}), "s", "Demo", NOW, "pending", dependency=" Engine\nsound ")
+        self.assertEqual((before.row.status, before.row.dependency), ("pending", "Engine sound"))
+        for status in ("working", "waiting", "done"):
+            with self.subTest(status):
+                self.assertEqual(report(before, "s", "Demo", NOW, status).row.dependency, "")
+
     def test_wake_up_creates_no_row(self):
         self.assertIsNone(on_event(State(None, {}), prompt("<task-notification>"), NOW).row)
 

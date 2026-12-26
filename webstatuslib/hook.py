@@ -1,11 +1,17 @@
-"""Turns a Claude Code hook call into a status change. Must never disturb the session: prints nothing, always returns 0."""
+"""Turns a Claude Code hook call into a status change. Must never disturb the session: always returns 0.
+
+The only output is a reminder for a session that has never reported its status. Claude Code adds what a UserPromptSubmit
+hook prints to the context of the session.
+"""
 import json
 import time
 
-from webstatuslib.state import QUESTION_TOOLS, on_event
+from webstatuslib import rule
+from webstatuslib.state import QUESTION_TOOLS, is_wake_up, on_event
 from webstatuslib.store import Store
 
 LOG_LIMIT = 100_000
+REMINDER = "This session has not reported its status yet. Follow this rule from now on, in this turn too.\n\n"
 
 
 def main(raw, env, paths, now):
@@ -19,9 +25,11 @@ def main(raw, env, paths, now):
             return 0
         store = Store(paths.db)
         try:
-            store.update(event["session_id"], lambda state: on_event(state, event, now))
+            after = store.update(event["session_id"], lambda state: on_event(state, event, now))
         finally:
             store.close()
+        if name == "UserPromptSubmit" and not is_wake_up(str(event.get("prompt") or "")) and not after.row.reported:
+            print(REMINDER + rule.text(paths))
     except Exception as error:
         # The error text could quote the input, so only its type is logged.
         log(paths, f"{type(error).__name__} in {name[:40]}")

@@ -8,7 +8,7 @@
 <style>
 :root {
   --page: #f3f4f7; --card: #fff; --text: #1b2130; --muted: #545e72; --line: #d9dde5;
-  --waiting: #c62828; --working: #1b7a3d; --done: #1f5fbf; --closed: #5f6777; --alert: #b3261e;
+  --waiting: #c62828; --pending: #f2b705; --working: #1b7a3d; --done: #1f5fbf; --closed: #5f6777; --alert: #b3261e;
 }
 @media (prefers-color-scheme: dark) {
   :root { --page: #12151b; --card: #1d222c; --text: #e8ebf0; --muted: #a5aebd; --line: #333b49; --alert: #ff9d94; }
@@ -34,10 +34,10 @@ td { display: block; padding: 0; overflow-wrap: anywhere; }
 td:empty { display: none; }
 .status { grid-area: 1 / 1; }
 .project { grid-area: 1 / 2; font-weight: 600; }
-.name, .task, .forecast { grid-column: 1 / -1; }
+.name, .task, .dependency, .forecast { grid-column: 1 / -1; }
 .name, .forecast, .since { color: var(--muted); }
 .word {
-  display: inline-block; background: var(--color); color: #fff; font-size: .78rem; font-weight: 700;
+  display: inline-block; background: var(--color); color: var(--ink, #fff); font-size: .78rem; font-weight: 700;
   letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 6px;
 }
 .since { font-size: .85rem; white-space: nowrap; margin-left: 6px; }
@@ -45,21 +45,25 @@ td:empty { display: none; }
 .waiting .note { font-weight: 600; }
 .late { color: var(--alert); font-weight: 600; }
 .waiting { --color: var(--waiting); }
+.pending { --color: var(--pending); --ink: #1b2130; }
 .working { --color: var(--working); }
 .done { --color: var(--done); }
 .closed { --color: var(--closed); }
 .closed .project, .closed .task { color: var(--muted); }
+.dependency::before { content: "Waits for: "; color: var(--muted); }
 @media (min-width: 700px) {
+  .dependency::before { content: none; }
   table { display: table; width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
   thead { display: table-header-group; }
   tbody { display: table-row-group; }
   tr { display: table-row; }
   th { text-align: left; color: var(--muted); font-size: .85rem; }
   th, td, td:empty { display: table-cell; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  td.project { border-left: 6px solid var(--color); width: 17%; }
-  td.name { width: 22%; }
-  td.status { width: 14%; }
-  td.forecast { width: 20%; }
+  td.project { border-left: 6px solid var(--color); width: 15%; }
+  td.name { width: 19%; }
+  td.status { width: 12%; }
+  td.dependency { width: 16%; }
+  td.forecast { width: 17%; }
   .since { display: block; margin: 4px 0 0; }
 }
 </style>
@@ -69,7 +73,7 @@ td:empty { display: none; }
 <header><h1>Sessions</h1><span id="count" role="status"></span></header>
 <p id="problem" role="alert" hidden></p>
 <table id="table" hidden>
-<thead><tr><th>Project</th><th>Session</th><th>Task</th><th>Status</th><th>Forecast</th></tr></thead>
+<thead><tr><th>Project</th><th>Session</th><th>Task</th><th>Status</th><th>Dependency</th><th>Forecast</th></tr></thead>
 <tbody id="rows"></tbody>
 </table>
 <p id="empty" hidden>No sessions yet</p>
@@ -117,7 +121,7 @@ function fillForecast(cell, session, now) {
   if (session.status === "closed") {
     const at = session.percent === null ? "" : ", " + session.percent + "% at " + clock(session.estimated_at, now);
     cell.textContent = "was: " + session.last_status + at;
-  } else if (session.status === "waiting") {
+  } else if (session.status === "waiting" || session.status === "pending") {
     cell.textContent = done;
   } else if (session.status === "working") {
     if (session.eta === null) { cell.textContent = done; return; }
@@ -137,8 +141,9 @@ function row(session, now) {
   if (session.note) add(task, "span", "note", session.note);
   const status = add(line, "td", "status");
   add(status, "span", "word", session.status);
-  if (session.status === "waiting") add(status, "span", "since", duration(now - session.since));
+  if (session.status === "waiting" || session.status === "pending") add(status, "span", "since", duration(now - session.since));
   if (session.status === "closed") add(status, "span", "since", duration(now - session.since) + " ago");
+  add(line, "td", "dependency", session.dependency);
   fillForecast(add(line, "td", "forecast"), session, now);
   return line;
 }

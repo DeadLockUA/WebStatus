@@ -17,7 +17,7 @@ TEXT_LIMIT = 120
 class Row:
     session_id: str
     project: str
-    status: str = "working"  # working | waiting | done
+    status: str = "working"  # working | pending | waiting | done
     status_by: str = "hook"  # hook | session
     background: bool = False  # the session said that background work will wake it
     task: str = ""
@@ -30,6 +30,8 @@ class Row:
     closed_by: str = ""  # "" | hook | server
     name: str = ""
     timers: tuple[str, ...] = ()  # digests of the prompts that timers will send
+    dependency: str = ""  # the session that a `pending` one waits for; empty in every other status
+    reported: bool = False  # the session has reported its status at least once
 
 
 @dataclass(frozen=True)
@@ -47,13 +49,15 @@ class State:
     marks: dict[str, Mark]  # agent id -> mark
 
 
-def report(state, session_id, project, now, status, *, background=False, task=None, note=None, percent=None, left=None):
+def report(state, session_id, project, now, status, *, background=False, dependency="", task=None, note=None,
+           percent=None, left=None):
     """The session reports its own status. `left` is in seconds."""
     row = state.row or Row(session_id=session_id, project=project, changed_at=now)
     other_task = task is not None and row.task and _one_line(task) != row.task
     if other_task or (row.status == "done" and status != "done"):
         row = replace(row, percent=None, eta=None, estimated_at=None)  # it belonged to the previous task
-    changes = {"background": background, "note": _one_line(note or ""), "closed_at": None, "closed_by": ""}
+    changes = {"background": background, "dependency": _one_line(dependency), "note": _one_line(note or ""),
+               "closed_at": None, "closed_by": "", "reported": True}
     if task is not None:
         changes["task"] = _one_line(task)
     if percent is not None:
@@ -96,7 +100,10 @@ def _on_prompt(state, event, now):
     if is_wake_up(prompt) or (row and prompt_digest(prompt) in row.timers):
         if row is None:
             return state
-        return replace(state, row=replace(row, background=False, closed_at=None, closed_by=""))
+        row = replace(row, background=False, closed_at=None, closed_by="")
+        if row.status == "pending":  # it runs again, so it has to say anew what it waits for
+            row = _set(row, "working", "hook", now)
+        return replace(state, row=row)
     if row is None:
         row = _new_row(event, now)
     elif row.status == "done":
@@ -191,7 +198,8 @@ def _without(marks, agent):
 
 
 def _set(row, status, by, now):
-    return replace(row, status=status, status_by=by, changed_at=row.changed_at if row.status == status else now)
+    return replace(row, status=status, status_by=by, changed_at=row.changed_at if row.status == status else now,
+                   dependency=row.dependency if status == "pending" else "")
 
 
 def _one_line(text):

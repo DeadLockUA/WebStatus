@@ -1,4 +1,5 @@
 import multiprocessing
+import sqlite3
 import tempfile
 import unittest
 from dataclasses import fields, replace
@@ -10,7 +11,7 @@ from webstatuslib.store import Store
 
 FULL = Row(session_id="s", project="Demo", status="waiting", status_by="session", background=True, task="T", note="N",
            percent=40, eta=5.5, estimated_at=4.5, changed_at=3.5, closed_at=9.5, closed_by="server",
-           name="\u0417\u0432\u0443\u043a", timers=("aa", "bb"))
+           name="\u0417\u0432\u0443\u043a", timers=("aa", "bb"), dependency="Engine", reported=True)
 
 
 def add_one(state):
@@ -38,6 +39,20 @@ class StoreTest(unittest.TestCase):
     def test_missing_database_is_created(self):
         self.assertTrue(self.db.exists())
         self.assertEqual(self.store.all(), [])
+
+    def test_old_database_is_upgraded(self):
+        self.put(State(FULL, {}))
+        self.store.close()
+        old = sqlite3.connect(self.db, isolation_level=None)
+        old.execute("ALTER TABLE sessions DROP COLUMN dependency")
+        old.execute("ALTER TABLE sessions DROP COLUMN reported")
+        old.execute("PRAGMA user_version = 1")
+        old.close()
+        for _ in range(2):
+            store = Store(self.db)
+            self.assertEqual(store.all(), [State(replace(FULL, dependency="", reported=False), {})])
+            store.update("s", lambda _: State(replace(FULL, dependency="", reported=False), {}))
+            store.close()
 
     def test_round_trip(self):
         self.assertTrue(all(getattr(FULL, f.name) != f.default for f in fields(Row)), "FULL must set every field")

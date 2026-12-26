@@ -93,19 +93,20 @@ class InstallTest(HomeTest):
         data = json.dumps({"hook_event_name": event, "session_id": "s", "cwd": str(self.home), "prompt": "Hi"}).encode()
         env = {**os.environ, "WEBSTATUS_HOME": str(self.home), "CLAUDE_CODE_ENTRYPOINT": "claude-vscode"}
         done = subprocess.run([sys.executable, *hook["args"]], input=data, env=env, cwd=self.home, capture_output=True)
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        return done.stdout
 
     def test_registered_hook_works(self):
         self.install()
-        self.run_hook()
+        self.assertIn(b"not reported its status yet", self.run_hook())
         self.assertEqual(self.states()[0].row.status, "working")
 
     def test_registered_hook_never_blocks(self):
         self.install()
         (self.paths.app / "webstatus.py").write_text("raise SystemExit(2)")
-        self.run_hook()
+        self.assertEqual(self.run_hook(), b"")
         shutil.rmtree(self.paths.app)
-        self.run_hook()
+        self.assertEqual(self.run_hook(), b"")
 
     def test_failed_update_keeps_the_old_program(self):
         self.install()
