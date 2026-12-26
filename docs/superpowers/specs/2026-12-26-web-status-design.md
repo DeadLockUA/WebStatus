@@ -1,6 +1,6 @@
 # WebStatus: design
 
-Date: 2026-12-26. Status: draft, waiting for approval.
+Date: 2026-12-26. Status: approved by the user.
 
 Decisions are marked **[user]** when the user made them and **[proposed]** when they are the author's call and open to
 correction.
