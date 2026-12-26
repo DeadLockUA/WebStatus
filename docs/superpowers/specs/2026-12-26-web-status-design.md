@@ -1,0 +1,227 @@
+# WebStatus: design
+
+Date: 2026-12-26. Status: draft, waiting for approval.
+
+Decisions are marked **[user]** when the user made them and **[proposed]** when they are the author's call and open to
+correction.
+
+## Intent
+
+The user runs many Claude Code sessions at once: several VS Code windows, several projects, several Claude accounts, one
+Windows PC. They want to open one web page on a phone and see the state of every session, above all which ones are
+stopped and need them.
+
+Success: a glance at the phone answers "does anything wait for me, and when will the rest be ready?"
+
+## Goals
+
+- One page with all sessions of this PC, whatever the project, window or Claude account. **[user]**
+- Per session: project, session name, task, status, forecast. **[user]**
+- Red sessions are impossible to miss: they come first and are counted at the top. **[proposed]**
+
+## Non-goals
+
+- Access from outside the home network. It can be added later without changing the page. **[proposed]**
+- Codex, other computers, other Windows users.
+- Controlling or answering sessions from the page. It is read-only.
+- Replacing the existing Windows toast notifications.
+- A history or statistics of finished work.
+
+## Anti-goals
+
+- A session that waits for the user but is shown green or blue.
+- A session slowed down or broken by WebStatus. If WebStatus fails, the session must not notice.
+- Regular token spending on status reports beyond a few short calls per task.
+
+## Constraints
+
+- Everything in the repository is in English and contains no Cyrillic. **[user]** Session names may be in Russian, so they
+  live only in the data file, outside the repository. Tests that need such text use `\u` escapes.
+- Windows 11, Python 3.12, standard library only. No packages to install.
+- Claude Code 2.1.358 in the VS Code extension is the main client.
+- All Claude accounts use the one folder `~/.claude`. **[user]** An account with its own `CLAUDE_CONFIG_DIR` would not be
+  seen; the installer warns if that variable is set.
+
+## Approaches
+
+1. **Short command plus hooks. Picked by the user.** The session reports with a command, as a global rule tells it to.
+   Hooks cover the moments when a session cannot or forgets to report. Cost: a few visible calls per task.
+2. Status line in the chat text, read by the server from the session log. No extra calls, but service lines clutter the
+   chat and the log format is internal to Claude Code.
+3. A separate cheap model that reads the logs and judges the status. No work for the sessions, but it spends limits all
+   the time, guesses the forecast, and most easily confuses "waiting" with "done".
+
+## Statuses
+
+| Status | Color | Meaning |
+|---|---|---|
+| `working` | green | Work goes on. Nothing is needed from the user. **[user]** |
+| `waiting` | red | Work is stopped and needs the user's attention. **[user]** |
+| `done` | blue | The task is complete and no further action is needed. **[user]** |
+| closed | grey | The window was closed before the task was done. **[user]** |
+
+Rules:
+
+- Any doubt means `waiting`. If the user is asked to check, choose or approve anything, the status is not `done`.
+- A session that waits for its own background agents or commands is `working`, but it has to say so (see `--background`).
+- Every status is also written as a word, so color is never the only signal.
+
+## When a row is written
+
+A row is written when the status changes and when a noticeable step of the plan is finished **[user]**, never on a timer.
+
+### Reports by the session
+
+```
+webstatus set working --task "Engine sound" --percent 40 --left 40m
+webstatus set working --background --note "Two reviewers are running"
+webstatus set waiting --task "Engine sound" --note "Pick firing order: A or B?"
+webstatus set done
+```
+
+- `webstatus` stands for the full installed command; the installer writes the exact form into the global rule.
+- The session is identified by the environment variable `CLAUDE_CODE_SESSION_ID`.
+- `--left` is the remaining time. The command turns it into a clock time using the PC clock, because a model does not
+  reliably know the current time.
+- `--background` means: this turn ends now, and background work will wake the session.
+- Omitted options keep their previous value, except `--note`, which is cleared by each report.
+- `--percent` and `--left` also record the moment of the estimate.
+- The percentage is based on finished steps. A task without steps gets one estimate at the start, or none.
+- Task and note are written in English and are one short line each. Longer text is cut at 120 characters.
+
+### Global rule
+
+The installer adds a marked block of a few lines to `~/.claude/CLAUDE.md`. It says: only the main session reports, never a
+subagent; report `working` with a task and a forecast when work starts, again when a plan step is finished, and `waiting`,
+`done` or `working --background` before ending every turn, also a turn started by a background task; doubt means `waiting`.
+
+### Hooks
+
+A row has two parts: the **reported status**, and **marks**. A mark says that one agent of the session (the main one or a
+subagent) is blocked on the user right now. Any mark makes the row red, whatever the reported status is.
+
+Many prompts do not come from the user: `UserPromptSubmit` also fires when a background task reports, a timer fires, or
+another session writes. In 15 recent logs on this PC such prompts were about 80% of all. Below, a **wake-up** is a prompt
+recognized by its text as one of these. Every other prompt counts as a **user prompt**.
+
+| Event | Effect |
+|---|---|
+| `SessionStart` | An existing row of this session is no longer closed. Creates no row. |
+| User prompt | Creates the row if needed, sets `working`, removes the marks of the main agent and the `--background` flag. After `done`, clears task, note and forecast. Otherwise keeps task and forecast. |
+| Wake-up | Removes the `--background` flag. Changes nothing else: an open question stays red, a finished task stays blue until the session reports. |
+| `PermissionRequest` | Sets a mark for its agent: "needs permission: TOOL". |
+| `PreToolUse` for `AskUserQuestion` and `ExitPlanMode` | Sets a mark for its agent: "question for you". |
+| `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `waiting` or `done` reported by the session stays. |
+| `SubagentStop` | Removes the marks of that subagent. |
+| `Stop` | Removes the marks of the main agent, and those of subagents if none is running any more. Keeps a reported `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty. Otherwise sets `waiting` with "status not reported", in addition to an earlier note. |
+| `StopFailure` | Sets `waiting` with the error type, for example "stopped: rate_limit". If Claude Code resumes by itself, the next tool activity makes the row green. |
+| `Interrupt` | Removes all marks. Sets `waiting` with the note "interrupted". |
+| `SessionEnd` | Reason `clear`: deletes the row, because the user dropped that conversation on purpose. Any other reason: records the closing time. |
+
+- Running background work alone never keeps a row green: a forgotten dev server would hide an unanswered question.
+- A `set` call removes the marks of the main agent.
+- Only interactive and background sessions get rows. Headless runs (`claude -p`, Agent SDK scripts) do not. If the kind of
+  session is unknown, it is shown.
+- Known limits: after a permission is granted, the row stays red until that tool finishes. A new kind of wake-up that is
+  not recognized counts as a user prompt until the next `Stop`.
+- Hooks print nothing, always exit with code 0, never block a tool or a turn, and have a short timeout. Errors go to a
+  small log file with a size limit.
+- Prompt text and tool input are never stored.
+
+## Closed windows
+
+- Claude Code keeps one JSON file per running session in `~/.claude/sessions/`, with process id, session id, folder and
+  name. The server treats a session as closed when `SessionEnd` was recorded, or when no live process has had this session
+  for 30 seconds. The second case covers crashes and reboots.
+- Closed and `done`: the row disappears at once. **[user]**
+- Closed and not `done`: the row stays grey, with its last status, for 7 days after closing. **[user]** Then it is deleted.
+- If the session is opened again, the row returns to its last reported status.
+- The format of these files is undocumented. A file can be empty while it is being rewritten (observed), so an unreadable
+  file means "unknown", never "closed". If the whole folder is unusable, only `SessionEnd` counts.
+
+## Data
+
+- One SQLite file for all sessions: `~/.claude/web-status/status.db`. SQLite lets many sessions write at the same time.
+- One row per session: session id, project, reported status and who set it, `--background` flag, task, note, percent, expected finish, time of the
+  estimate, time of the last status change, closing time.
+- Marks are stored separately, one per blocked agent of a session.
+- Project is the name of the folder where the session was first seen. A git worktree appears under its own folder name.
+- The session name comes from Claude Code's session file and is stored with the row, so that a closed session keeps it.
+  If there is none, the first 8 characters of the session id are shown. It is shown as is, in any language.
+
+## Page
+
+On a phone each session is a card; on a wide screen the same data is a table with the columns Project, Session, Task,
+Status, Forecast.
+
+```
+Sessions                    2 waiting
+-------------------------------------
+WAITING  space-game            12 min
+         Engine sound
+         Pick firing order: A or B?
+-------------------------------------
+WORKING  WebStatus
+         Session status table
+         Writing the spec
+         ~14:30 | 40% done at 13:50
+-------------------------------------
+DONE     recipes
+         Tray icon fix
+-------------------------------------
+CLOSED   home-server        2 days ago
+         was: working, 60% at 18:20
+```
+
+- Order: waiting, working, done, closed. The longest waiting comes first; in the other groups, the latest change.
+- Forecast shows the expected finish, the percentage done, and when that estimate was made. **[user]** A date is added when
+  it is not today.
+- When the expected time has passed, a working row says "expected 14:30, 25 min late".
+- The page refreshes itself every 5 seconds. If the server does not answer, it says so and shows the age of the data.
+- The page text is in English. It follows the phone's light or dark theme.
+
+## Server
+
+- A Python process on this PC, port 8787 (configurable), started at Windows logon without a console window and restarted
+  if it fails.
+- It offers the page and one read-only JSON address. Nothing can be changed through it.
+- No password: anyone on the home Wi-Fi can open the page. **[proposed]** The firewall rule allows only the private network
+  profile and the local subnet. Full folder paths are not sent to the page.
+- All text is escaped before display. Requests with an unknown `Host` header are refused, so that a foreign website cannot
+  read the data through the browser.
+
+## Installation
+
+One installer command, safe to repeat, and an uninstaller that reverses it. The installer:
+
+1. copies the program to `~/.claude/web-status/app`, so that moving the repository breaks nothing;
+2. backs up `~/.claude/settings.json`, then adds the hooks and a permission rule for the `webstatus` command, leaving all
+   existing hooks as they are;
+3. adds the marked block to `~/.claude/CLAUDE.md`;
+4. registers the start at logon;
+5. prints the address for the phone, and the firewall command, which needs administrator rights and is run by the user.
+
+Sessions already open may need a restart to pick up the rule and hooks.
+
+## Checks
+
+- Automated tests: every status transition in the tables above, the closing rules, late forecasts, simultaneous writes,
+  damaged session files, a missing or locked database, repeated install and uninstall on a copy of the settings.
+- An automated test that fails when any file tracked by git contains Cyrillic.
+- First of all, before the rest is built, a small probe in VS Code records which events really arrive, because the
+  documentation does not settle these points:
+
+  | Question | If not |
+  |---|---|
+  | Does a permission request fire `PermissionRequest`? | Use `Notification` of type `permission_prompt`, about 6 seconds later. |
+  | Does a question dialog fire `PreToolUse` when it opens and `PostToolBatch` after the answer? | Use the global rule: report `waiting` before a dialog and `working` after it. |
+  | Can wake-ups be told from user prompts by their text? | Stop and return to the user: the status rules need another basis. |
+  | Does closing a tab end its process, and does an idle open tab keep it? | Stop and return to the user: closed windows cannot be detected as designed. |
+
+- By hand after installation: each of these cases again, on the real page.
+- On the phone: the page opens over Wi-Fi and is readable without zooming.
+
+## Left to the builder
+
+File layout, function names, exact wording of the global rule, colors and spacing, and how the start at logon is
+registered.
