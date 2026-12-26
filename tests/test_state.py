@@ -1,0 +1,244 @@
+import unittest
+from dataclasses import replace
+
+from webstatuslib.state import MAIN, Mark, Row, State, on_event, prompt_digest, report
+
+NOW = 1_000_000.0
+FORECAST = {"percent": 40, "eta": NOW + 600, "estimated_at": NOW - 60}
+AGENT = {"type": "subagent", "id": "a1", "status": "running"}
+SHELL = {"type": "shell", "id": "s1", "status": "running"}
+
+
+def row(**fields):
+    return Row(**{"session_id": "s", "project": "Demo", "changed_at": 1.0, **fields})
+
+
+def state(marks=None, **fields):
+    return State(row(**fields), marks or {})
+
+
+def mark(kind="permission"):
+    return Mark(kind, "text", 5.0)
+
+
+def event(name, **fields):
+    return {"hook_event_name": name, "session_id": "s", "cwd": "d:\\git\\Demo", **fields}
+
+
+def prompt(text="Please go on"):
+    return event("UserPromptSubmit", prompt=text)
+
+
+def stop(tasks=(), crons=()):
+    return event("Stop", background_tasks=list(tasks), session_crons=[{"id": "c", "prompt": c} for c in crons])
+
+
+class EventTest(unittest.TestCase):
+    def test_session_start_creates_no_row(self):
+        self.assertIsNone(on_event(State(None, {}), event("SessionStart"), NOW).row)
+
+    def test_session_start_reopens(self):
+        after = on_event(state(status="waiting", closed_at=9.0, closed_by="hook"), event("SessionStart"), NOW).row
+        self.assertEqual((after.closed_at, after.closed_by, after.status), (None, "", "waiting"))
+
+    def test_first_prompt_creates_row(self):
+        after = on_event(State(None, {}), prompt(), NOW).row
+        self.assertEqual((after.session_id, after.status, after.project, after.changed_at), ("s", "working", "Demo", NOW))
+
+    def test_prompt_reopens(self):
+        self.assertIsNone(on_event(state(closed_at=9.0, closed_by="server"), prompt(), NOW).row.closed_at)
+
+    def test_prompt_after_done_clears(self):
+        after = on_event(state(status="done", task="T", note="N", **FORECAST), prompt(), NOW).row
+        self.assertEqual((after.status, after.task, after.note), ("working", "", ""))
+        self.assertEqual((after.percent, after.eta, after.estimated_at), (None, None, None))
+
+    def test_prompt_after_waiting_keeps_task(self):
+        before = state({MAIN: mark(), "a1": mark()}, status="waiting", status_by="session", task="T", note="N",
+                       background=True, **FORECAST)
+        after = on_event(before, prompt(), NOW)
+        self.assertEqual((after.row.status, after.row.task, after.row.note), ("working", "T", ""))
+        self.assertEqual((after.row.percent, after.row.eta), (40, NOW + 600))
+        self.assertFalse(after.row.background)
+        self.assertEqual(set(after.marks), {"a1"})
+
+    def test_wake_up_keeps_question(self):
+        before = state({MAIN: mark()}, status="waiting", status_by="session", note="A or B?")
+        for text in ("<task-notification>\n<task-id>x", '<agent-message from="a1">', "Another Claude session sent a message:"):
+            with self.subTest(text):
+                self.assertEqual(on_event(before, prompt(text), NOW), before)
+
+    def test_wake_up_keeps_done(self):
+        before = state(status="done", status_by="session", task="T")
+        self.assertEqual(on_event(before, prompt("<task-notification>"), NOW), before)
+
+    def test_wake_up_removes_background(self):
+        after = on_event(state(background=True), prompt("<task-notification>"), NOW).row
+        self.assertEqual((after.status, after.background), ("working", False))
+
+    def test_wake_up_creates_no_row(self):
+        self.assertIsNone(on_event(State(None, {}), prompt("<task-notification>"), NOW).row)
+
+    def test_timer_is_a_wake_up(self):
+        before = on_event(state(status="done", status_by="session", task="T"), stop(crons=[" Ping the cache\n"]), NOW)
+        self.assertEqual(on_event(before, prompt("Ping the cache"), NOW), before)
+        self.assertEqual(on_event(before, prompt("Something else"), NOW).row.status, "working")
+
+    def test_timer_prompt_is_not_stored(self):
+        after = on_event(state(), stop(crons=["Ping the cache"]), NOW)
+        self.assertNotIn("Ping", repr(after))
+
+    def test_long_timer_prompt(self):
+        clipped = "x" * 1000 + "\u2026 [+500 chars]"
+        self.assertEqual(prompt_digest(clipped), prompt_digest("x" * 1500))
+
+    def test_user_prompt_with_a_tag(self):
+        after = on_event(state(status="done"), prompt("<browser_instruction># Claude in Chrome"), NOW)
+        self.assertEqual(after.row.status, "working")
+
+    def test_permission_mark(self):
+        after = on_event(state(), event("PermissionRequest", tool_name="Bash"), NOW)
+        self.assertEqual(after.marks, {MAIN: Mark("permission", "needs permission: Bash", NOW)})
+        self.assertEqual(after.row, row())
+
+    def test_question_mark(self):
+        for name in ("PreToolUse", "PermissionRequest"):
+            for tool in ("AskUserQuestion", "ExitPlanMode"):
+                with self.subTest(name=name, tool=tool):
+                    after = on_event(state(), event(name, tool_name=tool), NOW)
+                    self.assertEqual(after.marks, {MAIN: Mark("question", "question for you", NOW)})
+
+    def test_other_pre_tool_use_ignored(self):
+        self.assertEqual(on_event(state(), event("PreToolUse", tool_name="Bash"), NOW), state())
+
+    def test_batch_clears_own_mark_only(self):
+        after = on_event(state({MAIN: mark(), "a1": mark()}), event("PostToolBatch"), NOW)
+        self.assertEqual(set(after.marks), {"a1"})
+
+    def test_answered_question_resumes(self):
+        after = on_event(state({MAIN: mark("question")}, status="waiting", status_by="session"), event("PostToolBatch"), NOW)
+        self.assertEqual((after.row.status, after.marks), ("working", {}))
+
+    def test_permission_does_not_undo_report(self):
+        after = on_event(state({MAIN: mark()}, status="waiting", status_by="session"), event("PostToolBatch"), NOW)
+        self.assertEqual((after.row.status, after.marks), ("waiting", {}))
+
+    def test_activity_undoes_hook_waiting(self):
+        after = on_event(state(status="waiting", note="interrupted"), event("PostToolBatch"), NOW).row
+        self.assertEqual((after.status, after.note), ("working", ""))
+
+    def test_subagent_activity_does_not_undo(self):
+        after = on_event(state(status="waiting"), event("PostToolBatch", agent_id="a1"), NOW).row
+        self.assertEqual(after.status, "waiting")
+
+    def test_subagent_stop(self):
+        self.assertEqual(on_event(state({"a1": mark()}), event("SubagentStop", agent_id="a1"), NOW).marks, {})
+
+    def test_stop_keeps_reported(self):
+        for status in ("done", "waiting"):
+            with self.subTest(status):
+                before = state(status=status, status_by="session", note="N")
+                self.assertEqual(on_event(before, stop(), NOW), before)
+
+    def test_stop_clears_main_mark(self):
+        self.assertEqual(on_event(state({MAIN: mark()}, status="done"), stop(), NOW).marks, {})
+
+    def test_stop_without_report(self):
+        after = on_event(state(), stop(), NOW).row
+        self.assertEqual((after.status, after.status_by, after.note), ("waiting", "hook", "status not reported"))
+        self.assertEqual(after.changed_at, NOW)
+
+    def test_stop_keeps_earlier_note(self):
+        self.assertEqual(on_event(state(note="Building"), stop(), NOW).row.note, "Building (status not reported)")
+
+    def test_stop_dev_server_is_not_enough(self):
+        self.assertEqual(on_event(state(), stop([SHELL]), NOW).row.status, "waiting")
+
+    def test_stop_with_background(self):
+        for given in (stop([SHELL]), stop(crons=["later"])):
+            self.assertEqual(on_event(state(background=True), given, NOW).row.status, "working")
+
+    def test_stop_background_flag_but_no_work(self):
+        for given in (stop(), event("Stop")):
+            self.assertEqual(on_event(state(background=True), given, NOW).row.status, "waiting")
+
+    def test_stop_and_subagent_marks(self):
+        before = state({"a1": mark()}, status="done")
+        self.assertEqual(set(on_event(before, stop([AGENT]), NOW).marks), {"a1"})
+        self.assertEqual(on_event(before, stop([SHELL]), NOW).marks, {})
+
+    def test_stop_failure(self):
+        after = on_event(state(), event("StopFailure", error="rate_limit"), NOW).row
+        self.assertEqual((after.status, after.status_by, after.note), ("waiting", "hook", "stopped: rate_limit"))
+
+    def test_interrupt(self):
+        after = on_event(state({MAIN: mark(), "a1": mark()}), event("Interrupt"), NOW)
+        self.assertEqual((after.row.status, after.row.status_by, after.row.note), ("waiting", "hook", "interrupted"))
+        self.assertEqual(after.marks, {})
+
+    def test_clear_deletes(self):
+        after = on_event(state({"a1": mark()}), event("SessionEnd", reason="clear"), NOW)
+        self.assertEqual(after, State(None, {}))
+
+    def test_session_end_closes(self):
+        after = on_event(state(), event("SessionEnd", reason="other"), NOW).row
+        self.assertEqual((after.closed_at, after.closed_by), (NOW, "hook"))
+
+    def test_events_without_row(self):
+        for name in ("SessionStart", "PreToolUse", "PermissionRequest", "PostToolBatch", "SubagentStop", "Stop",
+                     "StopFailure", "Interrupt", "SessionEnd", "Unknown"):
+            with self.subTest(name):
+                given = event(name, tool_name="AskUserQuestion", reason="other", agent_id="a1")
+                self.assertEqual(on_event(State(None, {}), given, NOW), State(None, {}))
+
+
+class ReportTest(unittest.TestCase):
+    def send(self, before, status, **options):
+        return report(before, "s", "Demo", NOW, status, **options)
+
+    def test_report_creates_row(self):
+        after = self.send(State(None, {}), "working", task="T").row
+        self.assertEqual((after.session_id, after.project, after.task, after.status_by), ("s", "Demo", "T", "session"))
+
+    def test_report_keeps_omitted(self):
+        after = self.send(state(task="T", **FORECAST), "waiting", note="Pick").row
+        self.assertEqual((after.status, after.task, after.note, after.percent, after.eta),
+                         ("waiting", "T", "Pick", 40, NOW + 600))
+
+    def test_report_clears_note(self):
+        self.assertEqual(self.send(state(note="N"), "working").row.note, "")
+
+    def test_report_estimate(self):
+        after = self.send(state(), "working", percent=40, left=2400).row
+        self.assertEqual((after.percent, after.eta, after.estimated_at), (40, NOW + 2400, NOW))
+
+    def test_report_background(self):
+        self.assertTrue(self.send(state(), "working", background=True).row.background)
+        self.assertFalse(self.send(state(background=True), "working").row.background)
+
+    def test_report_clears_main_mark(self):
+        self.assertEqual(set(self.send(state({MAIN: mark(), "a1": mark()}), "working").marks), {"a1"})
+
+    def test_report_cuts_text(self):
+        after = self.send(state(), "working", task="ab\n" * 100, note="x" * 300).row
+        self.assertNotIn("\n", after.task)
+        self.assertLessEqual(len(after.task), 120)
+        self.assertEqual(len(after.note), 120)
+
+    def test_changed_at(self):
+        first = self.send(state(status="done"), "working")
+        again = report(first, "s", "Demo", NOW + 50, "working")
+        self.assertEqual(again.row.changed_at, NOW)
+
+    def test_report_reopens(self):
+        self.assertIsNone(self.send(state(closed_at=1.0, closed_by="server"), "working").row.closed_at)
+
+    def test_report_does_not_change_its_input(self):
+        before = state({MAIN: mark()})
+        self.send(before, "done")
+        self.assertEqual(before, state({MAIN: mark()}))
+        self.assertEqual(replace(before.row), row())
+
+
+if __name__ == "__main__":
+    unittest.main()
