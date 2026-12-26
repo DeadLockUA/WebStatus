@@ -84,8 +84,9 @@ webstatus set done
 - `--left` is the remaining time. The command turns it into a clock time using the PC clock, because a model does not
   reliably know the current time.
 - `--background` means: this turn ends now, and background work will wake the session.
-- Omitted options keep their previous value, except `--note`, which is cleared by each report.
-- `--percent` and `--left` also record the moment of the estimate.
+- Omitted options keep their previous value, except `--note`, which is cleared by each report. A new task, or work after
+  `done`, starts without a forecast.
+- `--percent` also records the moment of the estimate; `--left` does so when there is no percentage.
 - The percentage is based on finished steps. A task without steps gets one estimate at the start, or none.
 - Task and note are written in English and are one short line each. Longer text is cut at 120 characters.
 
@@ -113,11 +114,15 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 | `PreToolUse` for `AskUserQuestion` and `ExitPlanMode` | Sets a mark for its agent: "question for you". |
 | `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `waiting` or `done` reported by the session stays. |
 | `SubagentStop` | Removes the marks of that subagent. |
-| `Stop` | Removes the marks of the main agent, and those of subagents if none is running any more. Keeps a reported `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty. Otherwise sets `waiting` with "status not reported", in addition to an earlier note. |
+| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty. Otherwise sets `waiting` with "status not reported", in addition to an earlier note. |
 | `StopFailure` | Sets `waiting` with the error type, for example "stopped: rate_limit". If Claude Code resumes by itself, the next tool activity makes the row green. |
-| `Interrupt` | Removes all marks. Sets `waiting` with the note "interrupted". |
+| `Interrupt` | Removes the marks of the main agent; a background agent may still be blocked. Sets `waiting` with the note "interrupted". |
 | `SessionEnd` | Reason `clear`: deletes the row, because the user dropped that conversation on purpose. Any other reason: records the closing time. |
 
+- `PermissionRequest`, a question, `Stop` and `StopFailure` create a missing row: the session was open before the installation.
+- Every event except `SessionEnd` proves that the session is open, so the row is no longer closed.
+- The registered hook command always ends with code 0, even if the program is missing, because Claude Code treats code 2 as
+  "block".
 - Running background work alone never keeps a row green: a forgotten dev server would hide an unanswered question.
 - A `set` call removes the marks of the main agent.
 - Only interactive and background sessions get rows. Headless runs (`claude -p`, Agent SDK scripts) do not. If the kind of
@@ -133,7 +138,8 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 
 - Claude Code keeps one JSON file per running session in `~/.claude/sessions/`, with process id, session id, folder and
   name. The server treats a session as closed when `SessionEnd` was recorded, or when no live process has had this session
-  for 30 seconds. The second case covers crashes and reboots.
+  for 30 seconds. The second case covers crashes and reboots. The server checks this every 5 seconds, also while nobody has
+  the page open.
 - Closed and `done`: the row disappears at once. **[user]**
 - Closed and not `done`: the row stays grey, with its last status, for 7 days after closing. **[user]** Then it is deleted.
 - If the session is opened again, the row returns to its last reported status.
@@ -143,8 +149,8 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 ## Data
 
 - One SQLite file for all sessions: `~/.claude/web-status/status.db`. SQLite lets many sessions write at the same time.
-- One row per session: session id, project, reported status and who set it, `--background` flag, task, note, percent, expected finish, time of the
-  estimate, time of the last status change, closing time.
+- One row per session: session id, project, reported status and who set it, `--background` flag, task, note, percent,
+  expected finish, time of the estimate, time of the last status change, closing time.
 - Marks are stored separately, one per blocked agent of a session.
 - Project is the name of the folder where the session was first seen. A git worktree appears under its own folder name.
 - The session name comes from Claude Code's session file and is stored with the row, so that a closed session keeps it.

@@ -36,6 +36,14 @@ Only the main session reports its status, never a subagent. Run in Bash:
 TASK and notes: English, one short line. Percent: finished steps out of all; leave out percent and time if there is no basis.
 Do not mention these reports to the user.
 """ + END
+# Runs the hook without ever failing: Claude Code treats exit code 2, which Python returns for a missing file, as "block".
+LAUNCHER = """import sys
+try:
+    sys.path.insert(0, APP)
+    import webstatus
+    webstatus.main(["hook"])
+except BaseException:
+    pass"""
 FIREWALL = ('New-NetFirewallRule -DisplayName "WebStatus" -Direction Inbound -Action Allow -Protocol TCP '
             f"-LocalPort {PORT} -Profile Private -RemoteAddress LocalSubnet")
 BLOCK = re.compile(r"(?:\r?\n)?" + re.escape(BEGIN) + ".*?" + re.escape(END) + r"(?:\r?\n)?", re.DOTALL)
@@ -61,7 +69,7 @@ class Autostart:
 
 
 def install(paths, source, python, autostart):
-    settings, rules = _read_settings(paths), _read(paths.claude_md)
+    settings, rules = _read_settings(paths), _read_rules(paths)
     new_settings = _add_to_settings(_remove_from_settings(settings, paths), paths)
     new_rules = _add_rule(rules, RULE.replace("COMMAND", _command(paths)))
 
@@ -88,7 +96,7 @@ def install(paths, source, python, autostart):
 
 
 def uninstall(paths, autostart, delete_data=False):
-    settings, rules = _read_settings(paths), _read(paths.claude_md)
+    settings, rules = _read_settings(paths), _read_rules(paths)
     new_settings, new_rules = _remove_from_settings(settings, paths), BLOCK.sub("", rules)
     if new_settings != settings:
         _write_settings(paths, new_settings)
@@ -98,10 +106,13 @@ def uninstall(paths, autostart, delete_data=False):
         else:
             paths.claude_md.unlink()
     autostart.disable()
-    shutil.rmtree(paths.data if delete_data else paths.app, ignore_errors=True)
+    unwanted = paths.data if delete_data else paths.app
+    shutil.rmtree(unwanted, ignore_errors=True)
     lines = ["WebStatus is removed. If you added the firewall rule, remove it as administrator:",
              '  Remove-NetFirewallRule -DisplayName "WebStatus"']
-    if not delete_data and paths.data.exists():
+    if unwanted.exists():
+        lines.append(f"Not everything could be deleted: {unwanted}")
+    elif paths.data.exists():
         lines.append(f"The recorded data is still in {paths.data}")
     return lines
 
@@ -132,6 +143,14 @@ def _read(path):
         raise InstallError(f"{path} is not UTF-8 text. Nothing was changed.") from error
 
 
+def _read_rules(paths):
+    text = _read(paths.claude_md)
+    marks = re.findall(f"{re.escape(BEGIN)}|{re.escape(END)}", text)
+    if marks not in ([], [BEGIN, END]):
+        raise InstallError(f"{paths.claude_md} has a damaged WebStatus block. Repair or delete it. Nothing was changed.")
+    return text
+
+
 def _read_settings(paths):
     text = _read(paths.settings).removeprefix("\ufeff")
     try:
@@ -155,7 +174,9 @@ def _expected_shape(settings):
 
 
 def _add_to_settings(settings, paths):
-    hook = {"type": "command", "command": "python", "args": [_script(paths).as_posix(), "hook"], "timeout": 5}
+    code = LAUNCHER.replace("APP", repr(paths.app.as_posix()))
+    # -P keeps files of the project folder, such as json.py, out of the imports.
+    hook = {"type": "command", "command": "python", "args": ["-P", "-c", code], "timeout": 5}
     hooks = dict(settings.get("hooks", {}))
     for event in EVENTS:
         matcher = {"matcher": MATCHERS[event]} if event in MATCHERS else {}
@@ -166,12 +187,12 @@ def _add_to_settings(settings, paths):
 
 
 def _remove_from_settings(settings, paths):
-    script = _script(paths).as_posix()
+    app = repr(paths.app.as_posix())
     result, hooks, permissions = dict(settings), {}, dict(settings.get("permissions", {}))
     for event, groups in settings.get("hooks", {}).items():
         kept = []
         for group in groups:
-            others = [hook for hook in group["hooks"] if script not in (hook.get("args") or [])]
+            others = [hook for hook in group["hooks"] if app not in str((hook.get("args") or [""])[-1])]
             if others or not group["hooks"]:
                 kept.append(group if len(others) == len(group["hooks"]) else {**group, "hooks": others})
         if kept or not groups:
@@ -191,7 +212,7 @@ def _remove_from_settings(settings, paths):
 def _add_rule(text, rule):
     newline = "\r\n" if "\r\n" in text else "\n"
     rule = rule.replace("\n", newline)
-    if BEGIN in text and END in text:
+    if BEGIN in text:
         start, end = text.index(BEGIN), text.index(END) + len(END)
         return text[:start] + rule + text[end:]
     if text and not text.endswith("\n"):
@@ -208,7 +229,12 @@ def _copy_program(source, app):
     shutil.copytree(source / "webstatuslib", new / "webstatuslib", ignore=shutil.ignore_patterns("__pycache__"))
     if app.exists():
         app.rename(old)
-    new.rename(app)
+    try:
+        new.rename(app)
+    except OSError:
+        if old.exists():
+            old.rename(app)
+        raise
     shutil.rmtree(old, ignore_errors=True)
 
 
@@ -256,6 +282,9 @@ def main():
                              creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
     except InstallError as error:
         print(error, file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"WebStatus could not finish: {error}. Close programs that use the file and run this again.", file=sys.stderr)
         return 1
     print("\n".join(lines))
     return 0

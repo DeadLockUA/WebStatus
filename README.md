@@ -41,6 +41,10 @@ The previous versions of both files are kept next to them as `*.webstatus-backup
 3. Open the address that the installer prints, for example `http://192.168.1.20:8787`, and add it to the home screen.
 4. If the address changes from time to time, give the PC a fixed address in the settings of your router.
 
+Windows may already have rules for Python, for example after a "Windows Defender Firewall has blocked" window. An Allow rule
+there can make the page reachable on public networks too, and a Block rule overrides the rule above. You find them in "Windows
+Defender Firewall with Advanced Security", Inbound Rules, under the names `python.exe` and `pythonw.exe`.
+
 **There is no password.** Anyone on your home network can open the page and read project names, session names and tasks. The page
 is read-only. Do not open the port to the internet.
 

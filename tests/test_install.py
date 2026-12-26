@@ -1,12 +1,13 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from install import InstallError, install, uninstall
+from install import BEGIN, END, InstallError, install, uninstall
 from tests.helpers import HomeTest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -76,13 +77,60 @@ class InstallTest(HomeTest):
 
     def test_hook_events(self):
         self.install()
-        ours = {"type": "command", "command": "python", "args": [self.app(), "hook"], "timeout": 5}
         found = {}
         for name, groups in self.settings()["hooks"].items():
             for group in groups:
-                if ours in group["hooks"]:
+                hook = group["hooks"][0]
+                if self.paths.app.as_posix() in str(hook.get("args")):
+                    self.assertEqual((hook["type"], hook["command"], hook["timeout"]), ("command", "python", 5))
                     found[name] = group.get("matcher")
         self.assertEqual(found, {name: "AskUserQuestion|ExitPlanMode" if name == "PreToolUse" else None for name in EVENTS})
+
+    def run_hook(self, event="UserPromptSubmit"):
+        """Runs the registered hook the way Claude Code does, in a folder with a file named like a standard module."""
+        (self.home / "json.py").write_text("raise SystemExit(2)")
+        hook = self.settings()["hooks"][event][-1]["hooks"][0]
+        data = json.dumps({"hook_event_name": event, "session_id": "s", "cwd": str(self.home), "prompt": "Hi"}).encode()
+        env = {**os.environ, "WEBSTATUS_HOME": str(self.home), "CLAUDE_CODE_ENTRYPOINT": "claude-vscode"}
+        done = subprocess.run([sys.executable, *hook["args"]], input=data, env=env, cwd=self.home, capture_output=True)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, b"", b""))
+
+    def test_registered_hook_works(self):
+        self.install()
+        self.run_hook()
+        self.assertEqual(self.states()[0].row.status, "working")
+
+    def test_registered_hook_never_blocks(self):
+        self.install()
+        (self.paths.app / "webstatus.py").write_text("raise SystemExit(2)")
+        self.run_hook()
+        shutil.rmtree(self.paths.app)
+        self.run_hook()
+
+    def test_failed_update_keeps_the_old_program(self):
+        self.install()
+        before = self.files()
+        rename = Path.rename
+
+        def failing(path, target):
+            if path.name == "app.new":
+                raise PermissionError("held by another program")
+            return rename(path, target)
+
+        with mock.patch.object(Path, "rename", failing), self.assertRaises(OSError):
+            self.install()
+        after = self.files()
+        self.assertEqual({path: after.get(path) for path in before}, before)
+
+    def test_damaged_rule_block(self):
+        for text in (f"{BEGIN}\nx\n", f"x\n{END}\n", f"{END}\nmine\n{BEGIN}\n", f"{BEGIN}\n{BEGIN}\n{END}\n"):
+            with self.subTest(text):
+                self.write(self.paths.claude_md, text)
+                before = self.files()
+                for action in (self.install, self.uninstall):
+                    with self.assertRaisesRegex(InstallError, "CLAUDE.md"):
+                        action()
+                self.assertEqual(self.files(), before)
 
     def test_permission_rule(self):
         self.install()
@@ -176,6 +224,12 @@ class InstallTest(HomeTest):
         self.assertTrue(self.paths.db.exists())
         self.uninstall(delete_data=True)
         self.assertFalse(self.paths.data.exists())
+
+    def test_uninstall_says_what_it_could_not_delete(self):
+        self.install()
+        with open(self.paths.data / "held", "w"):
+            lines = "\n".join(self.uninstall(delete_data=True))
+        self.assertIn(f"Not everything could be deleted: {self.paths.data}", lines)
 
     def test_config_dir_warning(self):
         self.assertNotIn("CLAUDE_CONFIG_DIR", self.install())

@@ -26,6 +26,11 @@ class ReconcilerTest(HomeTest):
         self.addCleanup(self.store.close)
         self.reconciler = Reconciler(self.store)
 
+    def watch(self, snapshot, start, stop):
+        """Runs every 5 seconds, as the server does."""
+        for now in range(int(start), int(stop) + 1, 5):
+            self.reconciler.run(snapshot, now)
+
     def row_after(self, *steps):
         for snapshot, now in steps:
             self.reconciler.run(snapshot, now)
@@ -34,13 +39,21 @@ class ReconcilerTest(HomeTest):
 
     def test_closes_after_30_seconds(self):
         self.put(state())
-        self.assertIsNone(self.row_after((GONE, NOW), (GONE, NOW + 29)).closed_at)
+        self.watch(GONE, NOW, NOW + 25)
+        self.assertIsNone(self.row_after((GONE, NOW + 29)).closed_at)
         row = self.row_after((GONE, NOW + 30))
         self.assertEqual((row.closed_at, row.closed_by, row.status), (NOW, "server", "working"))
 
     def test_short_absence_does_not_add_up(self):
         self.put(state())
-        self.assertIsNone(self.row_after((GONE, NOW), (LIVE, NOW + 20), (GONE, NOW + 25), (GONE, NOW + 50)).closed_at)
+        self.watch(GONE, NOW, NOW + 20)
+        self.watch(LIVE, NOW + 25, NOW + 25)
+        self.watch(GONE, NOW + 30, NOW + 55)
+        self.assertIsNone(self.store.all()[0].row.closed_at)
+
+    def test_absences_with_a_pause_between_do_not_add_up(self):
+        self.put(state(status="done"))
+        self.assertIsNone(self.row_after((GONE, NOW), (GONE, NOW + 600)).closed_at)
 
     def test_incomplete_never_closes(self):
         self.put(state())
@@ -57,7 +70,8 @@ class ReconcilerTest(HomeTest):
 
     def test_reopened_session_gets_a_new_30_seconds(self):
         self.put(state())
-        self.row_after((GONE, NOW), (GONE, NOW + 30))
+        self.watch(GONE, NOW, NOW + 30)
+        self.assertIsNotNone(self.store.all()[0].row.closed_at)
         self.store.update("session-1", lambda s: on_event(s, {"hook_event_name": "SessionStart"}, NOW + 40))
         self.assertIsNone(self.row_after((GONE, NOW + 41)).closed_at)
 
@@ -67,7 +81,8 @@ class ReconcilerTest(HomeTest):
 
     def test_vanished_done_is_deleted(self):
         self.put(state(status="done"))
-        self.assertIsNone(self.row_after((GONE, NOW), (GONE, NOW + 30)))
+        self.watch(GONE, NOW, NOW + 30)
+        self.assertEqual(self.store.all(), [])
 
     def test_closed_unfinished_kept_7_days(self):
         self.put(state(status="waiting", closed_at=NOW, closed_by="hook"))

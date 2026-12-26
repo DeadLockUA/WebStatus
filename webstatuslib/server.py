@@ -21,6 +21,7 @@ from webstatuslib.view import Reconciler, payload
 PORT = 8787
 EXIT_PORT_IN_USE = 3
 LONG_RUN = 600
+WATCH = 5  # seconds
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"
 
 
@@ -64,16 +65,21 @@ class _Sessions:
                 return payload(self._store.all(), now)
             except sqlite3.DatabaseError as error:
                 if self._store and not isinstance(error, sqlite3.OperationalError):
-                    self.close()  # damaged file: open it anew next time
+                    self._close()  # damaged file: open it anew next time
                 raise
 
     def close(self):
+        with self._lock:
+            self._close()
+
+    def _close(self):
         if self._store:
             self._store.close()
         self._store = None
 
 
-def make_server(paths, port, host="0.0.0.0"):
+def make_server(paths, port, host="0.0.0.0", watch=WATCH):
+    """Applies the closing rules every `watch` seconds, also while nobody looks at the page."""
     page = (Path(__file__).parent / "page.html").read_bytes()
     computer = socket.gethostname()
     sessions = _Sessions(paths)
@@ -117,9 +123,20 @@ def make_server(paths, port, host="0.0.0.0"):
         if error.errno in (errno.EADDRINUSE, errno.EACCES):
             raise PortInUse(f"port {port} is already in use") from error
         raise
-    close_socket = server.server_close
+    close_socket, closing = server.server_close, threading.Event()
+
+    def keep_watching():
+        while not closing.wait(watch):
+            try:
+                sessions.read()
+            except (sqlite3.Error, OSError) as error:
+                log(paths, f"{type(error).__name__} in server")
+
+    if watch is not None:
+        threading.Thread(target=keep_watching, daemon=True).start()
 
     def server_close():
+        closing.set()
         close_socket()
         sessions.close()
 
@@ -131,30 +148,38 @@ def serve(paths, port, script):
     """Runs the server in a process of its own and starts it again when it ends."""
     def run():
         command = [sys.executable, str(script), "serve", "--port", str(port), "--child-of", str(os.getpid())]
-        code = subprocess.run(command, creationflags=subprocess.CREATE_NO_WINDOW).returncode
+        child = subprocess.Popen(command, creationflags=subprocess.CREATE_NO_WINDOW)
+        remember_server(paths, os.getpid(), child.pid)
+        code = child.wait()
         if code == EXIT_PORT_IN_USE:
             raise PortInUse(f"port {port} is already in use")
         raise RuntimeError(f"server ended with code {code}")
 
-    remember_server(paths, os.getpid())
     supervise(run, time.sleep, lambda message: log(paths, message))
 
 
-def remember_server(paths, pid):
+def remember_server(paths, *pids):
+    """The first one starts the others again, so it has to be stopped first."""
     paths.data.mkdir(parents=True, exist_ok=True)
-    paths.server.write_text(f"{pid} {registry.process_started(pid)}")
+    paths.server.write_text("".join(f"{pid} {registry.process_started(pid)}\n" for pid in pids))
 
 
 def stop_server(paths):
-    """Stops the server that was started last. Returns whether one was running."""
+    """Stops the server that was started last and waits for its end. Returns whether one was running."""
     try:
-        pid, started = map(int, paths.server.read_text().split())
-    except (OSError, ValueError):
+        remembered = [line.split() for line in paths.server.read_text().splitlines()]
+    except OSError:
         return False
-    if registry.process_started(pid) != started:
-        return False  # it ended, and another program may have its pid
-    os.kill(pid, signal.SIGTERM)
-    return True
+    running = []
+    for pid, started in remembered:
+        # If the start time differs, that process ended and another program has its pid.
+        if started.isdecimal() and registry.process_started(int(pid)) == int(started):
+            os.kill(int(pid), signal.SIGTERM)
+            running.append((int(pid), int(started)))
+    deadline = time.monotonic() + 5
+    while any(registry.process_started(pid) == started for pid, started in running) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return bool(running)
 
 
 def serve_child(paths, port, parent):

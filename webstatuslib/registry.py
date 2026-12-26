@@ -7,14 +7,14 @@ import json
 from ctypes import wintypes
 from dataclasses import dataclass
 
-QUERY_LIMITED_INFORMATION = 0x1000
-STILL_ACTIVE = 259
+QUERY_LIMITED_INFORMATION, SYNCHRONIZE = 0x1000, 0x100000
+WAIT_TIMEOUT = 258
 
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel32.OpenProcess.restype = wintypes.HANDLE
 _kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
 _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-_kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+_kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
 _kernel32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
 
 
@@ -26,12 +26,12 @@ class Snapshot:
 
 def process_started(pid):
     """Creation time as a Windows FILETIME number, or None if the process does not run."""
-    handle = _kernel32.OpenProcess(QUERY_LIMITED_INFORMATION, False, pid)
+    handle = _kernel32.OpenProcess(QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
     if not handle:
         return None
     try:
-        code = wintypes.DWORD()
-        if not _kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != STILL_ACTIVE:
+        # Not GetExitCodeProcess: it reports the end before the process has released its files.
+        if _kernel32.WaitForSingleObject(handle, 0) != WAIT_TIMEOUT:
             return None
         created, *others = (wintypes.FILETIME() for _ in range(4))
         if not _kernel32.GetProcessTimes(handle, ctypes.byref(created), *map(ctypes.byref, others)):

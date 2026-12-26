@@ -165,6 +165,7 @@ class EventTest(unittest.TestCase):
     def test_stop_and_subagent_marks(self):
         before = state({"a1": mark()}, status="done")
         self.assertEqual(set(on_event(before, stop([AGENT]), NOW).marks), {"a1"})
+        self.assertEqual(set(on_event(before, stop([{**AGENT, "type": "workflow"}]), NOW).marks), {"a1"})
         self.assertEqual(on_event(before, stop([SHELL]), NOW).marks, {})
 
     def test_stop_failure(self):
@@ -174,7 +175,27 @@ class EventTest(unittest.TestCase):
     def test_interrupt(self):
         after = on_event(state({MAIN: mark(), "a1": mark()}), event("Interrupt"), NOW)
         self.assertEqual((after.row.status, after.row.status_by, after.row.note), ("waiting", "hook", "interrupted"))
-        self.assertEqual(after.marks, {})
+        self.assertEqual(set(after.marks), {"a1"})  # the background agent may still be blocked
+
+    def test_every_event_but_the_end_reopens(self):
+        given = [event("SessionStart"), prompt(), prompt("<task-notification>"), event("PermissionRequest", tool_name="Bash"),
+                 event("PreToolUse", tool_name="AskUserQuestion"), event("PostToolBatch"), stop(),
+                 event("StopFailure", error="x"), event("Interrupt")]
+        for each in given:
+            with self.subTest(each):
+                after = on_event(state(closed_at=9.0, closed_by="hook"), each, NOW).row
+                self.assertEqual((after.closed_at, after.closed_by), (None, ""))
+
+    def test_blocked_session_without_row_is_shown(self):
+        for given, status, marks in (
+            (event("PermissionRequest", tool_name="Bash", agent_id="a1"), "working", {"a1"}),
+            (event("PreToolUse", tool_name="AskUserQuestion"), "working", {MAIN}),
+            (stop(), "waiting", set()),
+            (event("StopFailure", error="rate_limit"), "waiting", set()),
+        ):
+            with self.subTest(given):
+                after = on_event(State(None, {}), given, NOW)
+                self.assertEqual((after.row.project, after.row.status, set(after.marks)), ("Demo", status, marks))
 
     def test_clear_deletes(self):
         after = on_event(state({"a1": mark()}), event("SessionEnd", reason="clear"), NOW)
@@ -185,10 +206,9 @@ class EventTest(unittest.TestCase):
         self.assertEqual((after.closed_at, after.closed_by), (NOW, "hook"))
 
     def test_events_without_row(self):
-        for name in ("SessionStart", "PreToolUse", "PermissionRequest", "PostToolBatch", "SubagentStop", "Stop",
-                     "StopFailure", "Interrupt", "SessionEnd", "Unknown"):
+        for name in ("SessionStart", "PreToolUse", "PostToolBatch", "SubagentStop", "Interrupt", "SessionEnd", "Unknown"):
             with self.subTest(name):
-                given = event(name, tool_name="AskUserQuestion", reason="other", agent_id="a1")
+                given = event(name, tool_name="Bash", reason="other", agent_id="a1")
                 self.assertEqual(on_event(State(None, {}), given, NOW), State(None, {}))
 
 
@@ -211,6 +231,21 @@ class ReportTest(unittest.TestCase):
     def test_report_estimate(self):
         after = self.send(state(), "working", percent=40, left=2400).row
         self.assertEqual((after.percent, after.eta, after.estimated_at), (40, NOW + 2400, NOW))
+
+    def test_time_alone_keeps_the_moment_of_the_percentage(self):
+        after = self.send(state(**FORECAST), "working", left=60).row
+        self.assertEqual((after.percent, after.eta, after.estimated_at), (40, NOW + 60, NOW - 60))
+
+    def test_new_task_drops_the_old_forecast(self):
+        for before in (state(task="A", **FORECAST), state(status="done", task="B", **FORECAST)):
+            after = self.send(before, "working", task="B").row
+            self.assertEqual((after.percent, after.eta, after.estimated_at), (None, None, None))
+        after = self.send(state(task="A", **FORECAST), "working", task="B", percent=5).row
+        self.assertEqual((after.percent, after.eta, after.estimated_at), (5, None, NOW))
+
+    def test_repeated_done_keeps_the_task(self):
+        after = self.send(state(status="done", task="B", **FORECAST), "done").row
+        self.assertEqual((after.task, after.percent), ("B", 40))
 
     def test_report_background(self):
         self.assertTrue(self.send(state(), "working", background=True).row.background)

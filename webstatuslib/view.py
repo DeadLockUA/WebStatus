@@ -4,6 +4,7 @@ from dataclasses import replace
 from webstatuslib.state import State
 
 CLOSED_AFTER = 30  # seconds without a live process
+LONGEST_GAP = 15  # after a longer pause between two looks, absences are counted anew
 KEEP_CLOSED = 7 * 24 * 3600
 ORDER = ("waiting", "working", "done", "closed")
 
@@ -14,8 +15,12 @@ class Reconciler:
     def __init__(self, store):
         self._store = store
         self._missing = {}  # session id -> when it was first missed
+        self._last_run = None
 
     def run(self, snapshot, now):
+        if self._last_run is None or not 0 <= now - self._last_run <= LONGEST_GAP:
+            self._missing.clear()
+        self._last_run = now
         for state in self._store.all():
             session_id = state.row.session_id
             name = snapshot.names.get(session_id)

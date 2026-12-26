@@ -1,10 +1,13 @@
 import http.client
 import json
 import socket
+import os
 import subprocess
 import sys
 import threading
+import time
 import unittest
+from pathlib import Path
 
 from tests.helpers import HomeTest
 from webstatuslib.server import PortInUse, host_allowed, make_server, remember_server, stop_server, supervise
@@ -25,7 +28,8 @@ class HostTest(unittest.TestCase):
 class ServerTest(HomeTest):
     def setUp(self):
         super().setUp()
-        self.server = make_server(self.paths, 0, "127.0.0.1")
+        self.shorten_lock_timeout()
+        self.server = make_server(self.paths, 0, "127.0.0.1", watch=None)
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02})
         thread.start()
         self.addCleanup(thread.join)
@@ -60,6 +64,14 @@ class ServerTest(HomeTest):
     def test_closing_rules_are_applied(self):
         self.put(State(Row(session_id="s", project="Demo", status="done", closed_at=1.0, closed_by="hook"), {}))
         self.assertEqual(json.loads(self.request("/api/sessions")[1])["sessions"], [])
+
+    def test_rules_are_applied_while_nobody_looks(self):
+        self.put(State(Row(session_id="s", project="Demo", status="done", closed_at=1.0, closed_by="hook"), {}))
+        self.addCleanup(make_server(self.paths, 0, "127.0.0.1", watch=0.05).server_close)
+        deadline = time.monotonic() + 5
+        while self.states() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.states(), [])
 
     def test_locked_database_then_recovery(self):
         self.request("/api/sessions")
@@ -99,13 +111,38 @@ class StopTest(HomeTest):
         process = self.start()
         remember_server(self.paths, process.pid)
         self.assertTrue(stop_server(self.paths))
-        process.wait(5)
+        self.assertIsNotNone(process.poll())
         self.assertFalse(stop_server(self.paths))
+
+    def test_nothing_is_left_of_a_real_server(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        script = Path(__file__).resolve().parent.parent / "webstatus.py"
+        supervisor = subprocess.Popen([sys.executable, script, "serve", "--port", str(port)],
+                                      env={**os.environ, "WEBSTATUS_HOME": str(self.home)})
+        self.addCleanup(supervisor.wait)
+        self.addCleanup(supervisor.kill)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+                connection.request("GET", "/api/sessions")
+                connection.getresponse().read()
+                break
+            except OSError:
+                time.sleep(0.1)
+            finally:
+                connection.close()
+        self.assertTrue(self.paths.db.exists())
+        self.assertTrue(stop_server(self.paths))
+        self.paths.db.unlink()  # fails while a process has it open
+        make_server(self.paths, port, "127.0.0.1").server_close()
 
     def test_never_stops_another_program(self):
         process = self.start()
         remember_server(self.paths, process.pid)
-        self.paths.server.write_text(f"{process.pid} 1")  # the pid was reused
+        self.paths.server.write_text(f"{process.pid} 1\n")  # the pid was reused
         self.assertFalse(stop_server(self.paths))
         self.assertIsNone(process.poll())
 

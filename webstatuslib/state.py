@@ -50,6 +50,9 @@ class State:
 def report(state, session_id, project, now, status, *, background=False, task=None, note=None, percent=None, left=None):
     """The session reports its own status. `left` is in seconds."""
     row = state.row or Row(session_id=session_id, project=project, changed_at=now)
+    other_task = task is not None and row.task and _one_line(task) != row.task
+    if other_task or (row.status == "done" and status != "done"):
+        row = replace(row, percent=None, eta=None, estimated_at=None)  # it belonged to the previous task
     changes = {"background": background, "note": _one_line(note or ""), "closed_at": None, "closed_by": ""}
     if task is not None:
         changes["task"] = _one_line(task)
@@ -57,7 +60,7 @@ def report(state, session_id, project, now, status, *, background=False, task=No
         changes["percent"] = percent
     if left is not None:
         changes["eta"] = now + left
-    if percent is not None or left is not None:
+    if percent is not None or (left is not None and row.percent is None):
         changes["estimated_at"] = now
     return State(_set(replace(row, **changes), status, "session", now), _without(state.marks, MAIN))
 
@@ -67,10 +70,16 @@ def on_event(state, event, now):
     name = event.get("hook_event_name")
     if name == "UserPromptSubmit":
         return _on_prompt(state, event, now)
-    if state.row is None:
-        return state
     handler = _HANDLERS.get(name)
-    return handler(state, event, now) if handler else state
+    if handler is None:
+        return state
+    if state.row is None:
+        if name not in _NEEDS_USER or (name == "PreToolUse" and event.get("tool_name") not in QUESTION_TOOLS):
+            return state
+        state = State(_new_row(event, now), {})  # it was open before WebStatus was installed
+    if name != "SessionEnd":
+        state = replace(state, row=replace(state.row, closed_at=None, closed_by=""))  # it is evidently running
+    return handler(state, event, now)
 
 
 def is_wake_up(prompt):
@@ -85,18 +94,24 @@ def prompt_digest(prompt):
 def _on_prompt(state, event, now):
     row, prompt = state.row, str(event.get("prompt") or "")
     if is_wake_up(prompt) or (row and prompt_digest(prompt) in row.timers):
-        return state if row is None else replace(state, row=replace(row, background=False))
+        if row is None:
+            return state
+        return replace(state, row=replace(row, background=False, closed_at=None, closed_by=""))
     if row is None:
-        cwd = str(event.get("cwd") or "")
-        row = Row(session_id=event["session_id"], project=PureWindowsPath(cwd).name or cwd, changed_at=now)
+        row = _new_row(event, now)
     elif row.status == "done":
         row = replace(row, task="", percent=None, eta=None, estimated_at=None)
     row = replace(row, note="", background=False, closed_at=None, closed_by="")
     return State(_set(row, "working", "hook", now), _without(state.marks, MAIN))
 
 
+def _new_row(event, now):
+    cwd = str(event.get("cwd") or "")
+    return Row(session_id=event["session_id"], project=PureWindowsPath(cwd).name or cwd, changed_at=now)
+
+
 def _on_session_start(state, event, now):
-    return replace(state, row=replace(state.row, closed_at=None, closed_by=""))
+    return state
 
 
 def _on_pre_tool_use(state, event, now):
@@ -128,7 +143,7 @@ def _on_subagent_stop(state, event, now):
 
 def _on_stop(state, event, now):
     tasks, crons = event.get("background_tasks") or [], event.get("session_crons") or []
-    agents_run = any(task.get("type") == "subagent" for task in tasks)
+    agents_run = any(task.get("type") not in ("shell", "monitor") for task in tasks)
     marks = _without(state.marks, MAIN) if agents_run else {}
     row = replace(state.row, timers=tuple(prompt_digest(str(cron.get("prompt") or "")) for cron in crons))
     if row.status == "working" and not (row.background and (tasks or crons)):
@@ -143,7 +158,8 @@ def _on_stop_failure(state, event, now):
 
 
 def _on_interrupt(state, event, now):
-    return State(_set(replace(state.row, note="interrupted"), "waiting", "hook", now), {})
+    return State(_set(replace(state.row, note="interrupted"), "waiting", "hook", now),
+                 _without(state.marks, MAIN))
 
 
 def _on_session_end(state, event, now):
@@ -152,6 +168,7 @@ def _on_session_end(state, event, now):
     return replace(state, row=replace(state.row, closed_at=now, closed_by="hook"))
 
 
+_NEEDS_USER = ("PreToolUse", "PermissionRequest", "Stop", "StopFailure")
 _HANDLERS = {
     "SessionStart": _on_session_start,
     "PreToolUse": _on_pre_tool_use,

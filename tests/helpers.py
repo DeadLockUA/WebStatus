@@ -30,10 +30,13 @@ class HomeTest(unittest.TestCase):
             store.update(state.row.session_id, lambda _: state)
         store.close()
 
-    def lock_database(self):
+    def shorten_lock_timeout(self):
         short = mock.patch.object(Store, "lock_timeout", 0.2)
         short.start()
         self.addCleanup(short.stop)
+
+    def lock_database(self):
+        self.shorten_lock_timeout()
         Store(self.paths.db).close()
         other = sqlite3.connect(self.paths.db, isolation_level=None)
         self.addCleanup(other.close)
