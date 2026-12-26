@@ -168,6 +168,8 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 
 ## Page
 
+This section describes the Table tab. The Board tab has [its own design](2026-12-26-board-tab-design.md).
+
 On a phone each session is a card; on a wide screen the same data is a table with the columns Project, Session, Task,
 Status, Dependency, Progress, Forecast.
 

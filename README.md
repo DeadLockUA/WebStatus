@@ -69,6 +69,18 @@ reminded of it with your next message.
 
 On a wide screen the same data is a table: Project, Session, Task, Status, Dependency, Progress, Forecast.
 
+### Board
+
+The Board tab shows the same sessions as cards in four columns. Closed sessions are in Done, pale, with "closed, was working".
+
+![The Board tab](docs/images/board.png)
+
+- The color of a card is its project; the legend is at the top left. Each browser chooses and remembers its own colors.
+- The percentage is at the top right of a card, the expected finish at the bottom right. It is red when that time has passed.
+- An arrow points to the session that a pending one waits for. If that session is not on the board, the card names it.
+- What a session needs from you is written only in the Table tab.
+- On a phone, swipe the board sideways.
+
 ## How it works
 
 Sessions report with a short command:

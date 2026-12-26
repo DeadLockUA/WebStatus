@@ -18,7 +18,7 @@ Sessions that only wait for another session are yellow.
 | Rule | `webstatuslib/rule.py` | The text that tells sessions how to report, for both `CLAUDE.md` and the reminder. |
 | Storage | `webstatuslib/store.py`, `webstatuslib/paths.py` | One SQLite file that many sessions can write to at once. |
 | Closed sessions | `webstatuslib/registry.py`, `webstatuslib/view.py` | Compares the rows with the sessions that are really running, also after a crash or a reboot. |
-| Page and server | `webstatuslib/server.py`, `webstatuslib/page.html` | A read-only page on port 8787. A supervisor process restarts the server if it fails. |
+| Page and server | `webstatuslib/server.py`, `webstatuslib/page.html` | A read-only page on port 8787, with a table and a [board](superpowers/specs/2026-12-26-board-tab-design.md). A supervisor process restarts the server if it fails. |
 | Installer | `install.py` | Installs, updates and uninstalls. It changes only its own entries in the Claude Code settings and keeps backups. |
 | Tests | `tests/` | Cover all parts above, and check that no tracked file contains Cyrillic. |
 
