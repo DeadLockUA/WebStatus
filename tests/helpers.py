@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from webstatuslib.paths import Paths
 from webstatuslib.store import Store
@@ -30,6 +31,9 @@ class HomeTest(unittest.TestCase):
         store.close()
 
     def lock_database(self):
+        short = mock.patch.object(Store, "lock_timeout", 0.2)
+        short.start()
+        self.addCleanup(short.stop)
         Store(self.paths.db).close()
         other = sqlite3.connect(self.paths.db, isolation_level=None)
         self.addCleanup(other.close)

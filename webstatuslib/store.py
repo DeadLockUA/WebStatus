@@ -16,11 +16,15 @@ COMMIT;
 
 
 class Store:
+    lock_timeout = 4  # seconds; less than the hook timeout
+
     def __init__(self, db):
         db.parent.mkdir(parents=True, exist_ok=True)
         # The server uses one store from several threads and does its own locking.
-        self._db = sqlite3.connect(db, timeout=2, isolation_level=None, check_same_thread=False)
+        self._db = sqlite3.connect(db, timeout=self.lock_timeout, isolation_level=None, check_same_thread=False)
         try:
+            # No wait for the disk on every write: a long queue of writers would lose a status.
+            self._db.execute("PRAGMA synchronous = NORMAL")
             if self._db.execute("PRAGMA user_version").fetchone()[0] == 0:
                 self._db.execute("PRAGMA journal_mode = WAL")
                 self._db.executescript(SCHEMA)
