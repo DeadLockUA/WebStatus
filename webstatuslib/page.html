@@ -9,9 +9,11 @@
 :root {
   --page: #f3f4f7; --card: #fff; --text: #1b2130; --muted: #545e72; --line: #d9dde5;
   --waiting: #c62828; --pending: #f2b705; --working: #1b7a3d; --done: #1f5fbf; --closed: #5f6777; --alert: #b3261e;
+  --tint: 80% 91%; --edge: 60% 45%; --arrow: #3d475c;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --page: #12151b; --card: #1d222c; --text: #e8ebf0; --muted: #a5aebd; --line: #333b49; --alert: #ff9d94; }
+  :root { --page: #12151b; --card: #1d222c; --text: #e8ebf0; --muted: #a5aebd; --line: #333b49; --alert: #ff9d94;
+    --tint: 40% 22%; --edge: 55% 58%; --arrow: #c3cad6; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.4 system-ui, sans-serif; }
@@ -54,6 +56,38 @@ td:empty { display: none; }
 .dependency::before { content: "Waits for: "; color: var(--muted); }
 .progress::before { content: "Progress: "; }
 .forecast::before { content: "Forecast: "; }
+.tabs { display: flex; gap: 4px; margin-right: auto; }
+.tabs button {
+  font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 3px solid transparent;
+  padding: 6px 12px; cursor: pointer;
+}
+.tabs button[aria-pressed="true"] { color: var(--text); font-weight: 600; border-color: var(--done); }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 0 4px 12px; padding: 0; }
+#legend li::before {
+  content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border-radius: 4px;
+  background: hsl(var(--hue) var(--tint)); border: 2px solid hsl(var(--hue) var(--edge));
+}
+#scroll { overflow-x: auto; }
+#lanes {
+  position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr)); gap: 36px;
+  min-width: 908px; padding-bottom: 12px;
+}
+.lane { border-top: 4px solid var(--color); padding-top: 8px; min-height: 200px; }
+.lane h2 { font-size: .85rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.card {
+  position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; min-height: 84px;
+  background: hsl(var(--hue) var(--tint)); border: 1px solid hsl(var(--hue) var(--edge)); border-left-width: 6px;
+  border-radius: 10px; padding: 8px 10px; margin-bottom: 14px;
+}
+.card.closed { background: var(--card); color: var(--muted); }
+.card .title { font-weight: 600; overflow-wrap: anywhere; }
+.card .percent { font-weight: 700; justify-self: end; }
+.card .remark { font-size: .85rem; align-self: end; overflow-wrap: anywhere; }
+.card .finish { grid-column: 2; font-size: .9rem; align-self: end; white-space: nowrap; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#arrows .link { fill: none; stroke: var(--arrow); stroke-width: 2; }
+#head { fill: var(--arrow); }
 @media (min-width: 700px) {
   .dependency::before, .progress::before, .forecast::before { content: none; }
   table { display: table; width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
@@ -74,12 +108,29 @@ td:empty { display: none; }
 </head>
 <body>
 <main>
-<header><h1>Sessions</h1><span id="count" role="status"></span></header>
+<header><h1>Sessions</h1>
+<nav class="tabs" aria-label="View"><button type="button" data-view="table">Table</button><button type="button" data-view="board">Board</button></nav>
+<span id="count" role="status"></span></header>
 <p id="problem" role="alert" hidden></p>
 <table id="table" hidden>
 <thead><tr><th>Project</th><th>Session</th><th>Task</th><th>Status</th><th>Dependency</th><th>Progress</th><th>Forecast</th></tr></thead>
 <tbody id="rows"></tbody>
 </table>
+<section id="board" aria-label="Board" hidden>
+<ul id="legend" aria-label="Projects"></ul>
+<div id="scroll" tabindex="0" role="group" aria-label="Columns">
+<div id="lanes">
+<svg id="arrows" aria-hidden="true">
+<defs><marker id="head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z"/></marker></defs>
+<g id="links"></g>
+</svg>
+<div class="lane working"><h2>In progress</h2><div id="lane-working"></div></div>
+<div class="lane pending"><h2>Pending</h2><div id="lane-pending"></div></div>
+<div class="lane waiting"><h2>Waiting</h2><div id="lane-waiting"></div></div>
+<div class="lane done"><h2>Done</h2><div id="lane-done"></div></div>
+</div>
+</div>
+</section>
 <p id="empty" hidden>No sessions yet</p>
 </main>
 <script>
@@ -144,9 +195,114 @@ function row(session, now) {
   return line;
 }
 
+// The browser may forbid storage; then nothing is remembered.
+function recall(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+
+function remember(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* see above */ }
+}
+
+const HUES = [215, 45, 145, 335, 270, 180, 15, 85];
+const saved = recall("colors");
+const colors = new Map((Array.isArray(saved) ? saved : []).filter(pair => Array.isArray(pair) && pair[1] in HUES));
+
+// Every project keeps its color. Colors of absent projects are freed only when there is no other left.
+function assignColors(projects) {
+  for (const project of projects) {
+    if (colors.has(project)) continue;
+    const free = () => HUES.findIndex((hue, index) => ![...colors.values()].includes(index));
+    if (free() < 0) for (const known of [...colors.keys()]) if (!projects.includes(known)) colors.delete(known);
+    colors.set(project, free() < 0 ? colors.size % HUES.length : free());
+  }
+  remember("colors", [...colors]);
+}
+
+function paint(element, project) {
+  element.style.setProperty("--hue", HUES[colors.get(project)]);
+}
+
+let cards = new Map();  // session id -> its card on the board
+
+function card(session, now) {
+  const box = document.createElement("article");
+  box.className = "card " + session.status;
+  box.title = session.project;
+  paint(box, session.project);
+  add(box, "span", "title", session.name);
+  add(box, "span", "percent", session.percent === null || session.status === "done" ? "" : session.percent + "%");
+  if (session.status === "closed") add(box, "span", "remark", "closed, was " + session.last_status);
+  if (session.dependency) {  // an arrow says the same, but not to a screen reader
+    add(box, "span", session.awaits.length ? "unseen" : "remark", "Waits for: " + session.dependency);
+  }
+  if (session.status === "working" && session.eta !== null) {
+    const late = now > session.eta, time = clock(session.eta, now);
+    add(box, "span", late ? "finish late" : "finish", late ? time + ", late" : "~" + time);
+  }
+  return box;
+}
+
+function fillBoard(data) {
+  const projects = [...new Set(data.sessions.map(session => session.project))].sort();
+  assignColors(projects);
+  byId("legend").replaceChildren(...projects.map(project => {
+    const item = document.createElement("li");
+    item.textContent = project;
+    paint(item, project);
+    return item;
+  }));
+  cards = new Map(data.sessions.map(session => [session.id, card(session, data.now)]));
+  for (const lane of ["working", "pending", "waiting", "done"]) {
+    const inside = data.sessions.filter(session => (session.status === "closed" ? "done" : session.status) === lane);
+    byId("lane-" + lane).replaceChildren(...inside.map(session => cards.get(session.id)));
+  }
+  drawArrows();
+}
+
+function drawArrows() {
+  const links = [], origin = byId("lanes").getBoundingClientRect();
+  for (const session of origin.width && last ? last.sessions : []) {
+    for (const id of session.awaits) {
+      const from = cards.get(session.id).getBoundingClientRect(), to = cards.get(id).getBoundingClientRect();
+      const right = to.left > from.left;  // otherwise the target is to the left or in the same column
+      const x1 = (right ? from.right : from.left) - origin.left, y1 = from.top + from.height * .7 - origin.top;  // arrows leave
+      const x2 = (right ? to.left : to.right) - origin.left, y2 = to.top + to.height * .3 - origin.top;  // low and arrive high
+      const link = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const side = right ? 1 : -1;
+      link.setAttribute("class", "link");
+      link.setAttribute("marker-end", "url(#head)");
+      link.setAttribute("d", to.left === from.left
+        ? `M${x1} ${y1}C${x1 - 32} ${y1} ${x1 - 32} ${y2} ${x1} ${y2}`
+        : `M${x1} ${y1}C${x1 + 30 * side} ${y1} ${x2 - 30 * side} ${y2} ${x2} ${y2}`);
+      links.push(link);
+    }
+  }
+  byId("links").replaceChildren(...links);
+}
+
+let view = recall("view") === "board" ? "board" : "table";
+
+function showView() {
+  const some = last !== null && last.sessions.length > 0;
+  byId("table").hidden = !some || view !== "table";
+  byId("board").hidden = !some || view !== "board";
+  for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-pressed", tab.dataset.view === view);
+}
+
+for (const tab of document.querySelectorAll("[data-view]")) {
+  tab.addEventListener("click", () => {
+    view = tab.dataset.view;
+    remember("view", view);
+    showView();
+  });
+}
+new ResizeObserver(drawArrows).observe(byId("lanes"));  // also when the board becomes visible
+
 function show(data) {
   byId("rows").replaceChildren(...data.sessions.map(session => row(session, data.now)));
-  byId("table").hidden = data.sessions.length === 0;
+  showView();
+  fillBoard(data);
   byId("empty").hidden = data.sessions.length > 0;
   byId("count").textContent = data.waiting ? data.waiting + " waiting" : "Nothing waits for you";
   byId("count").className = data.waiting ? "some" : "";
