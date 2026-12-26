@@ -59,6 +59,8 @@ def payload(states, now):
     awaited = {_key(s["dependency"]) for s in sessions if s["dependency"]}
     for session in sessions:
         session["awaited"] = _key(session["name"]) in awaited
+        session["awaits"] = [other["id"] for other in sessions if session["dependency"] and other is not session
+                             and _key(other["name"]) == _key(session["dependency"])]
     return {"now": now, "waiting": sum(s["status"] == "waiting" for s in sessions), "sessions": sessions}
 
 
