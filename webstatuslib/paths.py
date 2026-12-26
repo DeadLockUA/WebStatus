@@ -8,6 +8,7 @@ class Paths:
         self.data = self.claude / "web-status"
         self.db = self.data / "status.db"
         self.log = self.data / "webstatus.log"
+        self.server = self.data / "server.pid"
         self.app = self.data / "app"
         self.sessions = self.claude / "sessions"
         self.settings = self.claude / "settings.json"

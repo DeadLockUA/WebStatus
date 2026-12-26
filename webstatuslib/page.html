@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Sessions</title>
+<style>
+:root {
+  --page: #f3f4f7; --card: #fff; --text: #1b2130; --muted: #545e72; --line: #d9dde5;
+  --waiting: #c62828; --working: #1b7a3d; --done: #1f5fbf; --closed: #5f6777; --alert: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #12151b; --card: #1d222c; --text: #e8ebf0; --muted: #a5aebd; --line: #333b49; --alert: #ff9d94; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.4 system-ui, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 12px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 4px 4px 12px; }
+h1 { font-size: 1.3rem; margin: 0; }
+#count { font-weight: 600; }
+#count.some { background: var(--waiting); color: #fff; padding: 2px 12px; border-radius: 99px; }
+#problem { color: var(--alert); font-weight: 600; margin: 0 4px 12px; }
+#empty { color: var(--muted); text-align: center; margin: 48px 0; }
+[hidden] { display: none !important; }
+table, tbody { display: block; }
+thead { display: none; }
+tr {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center;
+  background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--color);
+  border-radius: 10px; padding: 10px 12px; margin-bottom: 10px;
+}
+td { display: block; padding: 0; overflow-wrap: anywhere; }
+td:empty { display: none; }
+.status { grid-area: 1 / 1; }
+.project { grid-area: 1 / 2; font-weight: 600; }
+.name, .task, .forecast { grid-column: 1 / -1; }
+.name, .forecast, .since { color: var(--muted); }
+.word {
+  display: inline-block; background: var(--color); color: #fff; font-size: .78rem; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 6px;
+}
+.since { font-size: .85rem; white-space: nowrap; margin-left: 6px; }
+.note { display: block; }
+.waiting .note { font-weight: 600; }
+.late { color: var(--alert); font-weight: 600; }
+.waiting { --color: var(--waiting); }
+.working { --color: var(--working); }
+.done { --color: var(--done); }
+.closed { --color: var(--closed); }
+.closed .project, .closed .task { color: var(--muted); }
+@media (min-width: 700px) {
+  table { display: table; width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+  thead { display: table-header-group; }
+  tbody { display: table-row-group; }
+  tr { display: table-row; }
+  th { text-align: left; color: var(--muted); font-size: .85rem; }
+  th, td, td:empty { display: table-cell; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.project { border-left: 6px solid var(--color); width: 17%; }
+  td.name { width: 22%; }
+  td.status { width: 14%; }
+  td.forecast { width: 20%; }
+  .since { display: block; margin: 4px 0 0; }
+}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Sessions</h1><span id="count" role="status"></span></header>
+<p id="problem" role="alert" hidden></p>
+<table id="table" hidden>
+<thead><tr><th>Project</th><th>Session</th><th>Task</th><th>Status</th><th>Forecast</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<p id="empty" hidden>No sessions yet</p>
+</main>
+<script>
+"use strict";
+const REFRESH = 5000;
+const byId = id => document.getElementById(id);
+let last = null;   // the last data received
+let timer = 0;
+let busy = false;
+
+// Every duration uses the server's clock (now), never the phone's.
+function clock(time, now) {
+  const date = new Date(time * 1000), today = new Date(now * 1000);
+  const hours = date.toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+  if (date.toDateString() === today.toDateString()) return hours;
+  return date.toLocaleDateString("en-GB", {day: "numeric", month: "short"}) + " " + hours;
+}
+
+function duration(seconds) {
+  const minutes = Math.max(0, Math.floor(seconds / 60));
+  if (minutes < 1) return "under 1 min";
+  if (minutes < 60) return minutes + " min";
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + " h" + (minutes % 60 ? " " + minutes % 60 + " min" : "");
+  const days = Math.floor(hours / 24);
+  return days + (days === 1 ? " day" : " days");
+}
+
+function add(parent, tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  if (text) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function percent(session, now) {
+  return session.percent === null ? "" : session.percent + "% done at " + clock(session.estimated_at, now);
+}
+
+function fillForecast(cell, session, now) {
+  const done = percent(session, now);
+  if (session.status === "closed") {
+    const at = session.percent === null ? "" : ", " + session.percent + "% at " + clock(session.estimated_at, now);
+    cell.textContent = "was: " + session.last_status + at;
+  } else if (session.status === "waiting") {
+    cell.textContent = done;
+  } else if (session.status === "working") {
+    if (session.eta === null) { cell.textContent = done; return; }
+    const late = now > session.eta;
+    const time = clock(session.eta, now);
+    add(cell, "span", late ? "late" : "", late ? "expected " + time + ", " + duration(now - session.eta) + " late" : "~" + time);
+    cell.append(" | " + (done || "estimated at " + clock(session.estimated_at, now)));
+  }
+}
+
+function row(session, now) {
+  const line = document.createElement("tr");
+  line.className = session.status;
+  add(line, "td", "project", session.project);
+  add(line, "td", "name", session.name);
+  const task = add(line, "td", "task", session.task);
+  if (session.note) add(task, "span", "note", session.note);
+  const status = add(line, "td", "status");
+  add(status, "span", "word", session.status);
+  if (session.status === "waiting") add(status, "span", "since", duration(now - session.since));
+  if (session.status === "closed") add(status, "span", "since", duration(now - session.since) + " ago");
+  fillForecast(add(line, "td", "forecast"), session, now);
+  return line;
+}
+
+function show(data) {
+  byId("rows").replaceChildren(...data.sessions.map(session => row(session, data.now)));
+  byId("table").hidden = data.sessions.length === 0;
+  byId("empty").hidden = data.sessions.length > 0;
+  byId("count").textContent = data.waiting ? data.waiting + " waiting" : "Nothing waits for you";
+  byId("count").className = data.waiting ? "some" : "";
+  document.title = (data.waiting ? "(" + data.waiting + ") " : "") + "Sessions";
+}
+
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  clearTimeout(timer);
+  const problem = byId("problem");
+  try {
+    const response = await fetch("/api/sessions", {cache: "no-store", signal: AbortSignal.timeout(8000)});
+    if (!response.ok) throw new Error(response.status);
+    last = await response.json();
+    show(last);
+    problem.hidden = true;
+  } catch {
+    problem.textContent = "No connection." + (last ? " Data from " + clock(last.now, last.now) + "." : "");
+    problem.hidden = false;
+  }
+  busy = false;
+  timer = setTimeout(refresh, REFRESH);
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+refresh();
+</script>
+</body>
+</html>

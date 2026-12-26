@@ -38,3 +38,4 @@ class HomeTest(unittest.TestCase):
         other = sqlite3.connect(self.paths.db, isolation_level=None)
         self.addCleanup(other.close)
         other.execute("BEGIN IMMEDIATE")
+        return other
