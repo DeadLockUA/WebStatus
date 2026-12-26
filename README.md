@@ -79,7 +79,7 @@ The Board tab shows the same sessions as cards in four columns. Closed sessions 
 - The percentage is at the top right of a card, the expected finish at the bottom right. It is red when that time has passed.
 - An arrow points to the session that a pending one waits for. If that session is not on the board, the card names it.
 - What a session needs from you is written only in the Table tab.
-- On a phone, swipe the board sideways.
+- On a phone the columns are in two rows: Waiting and Done at the top, In progress and Pending below.
 
 ## How it works
 

@@ -33,7 +33,9 @@ and which session it waits for.
 - If several sessions have the awaited name, an arrow goes to each. A session never points to itself.
 - Task and note stay in the table only.
 - The order of cards within a column is the order of the table.
-- On a phone the board scrolls sideways, and the arrows move with it. The page itself does not scroll sideways.
+- On a phone the columns form two rows: Waiting and Done, below them In progress and Pending. **[user]** The board never
+  scrolls sideways. In progress and Pending stay side by side, so that most arrows are short. The same layout is used in
+  every window that is too narrow for four columns.
 - Arrows run behind the cards and are redrawn when the data or the window size changes.
 - A project gets the first free color of a fixed palette and keeps it in that browser. Another device may show other colors.
   With more projects than colors, colors repeat.
