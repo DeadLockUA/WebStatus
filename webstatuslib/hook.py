@@ -1,13 +1,13 @@
 """Turns a Claude Code hook call into a status change. Must never disturb the session: always returns 0.
 
-The only output is a reminder for a session that has never reported its status. Claude Code adds what a UserPromptSubmit
-hook prints to the context of the session.
+It prints two things. A session that has never reported its status gets a reminder: Claude Code adds what a UserPromptSubmit
+hook prints to the context of the session. A session that ends its turn without a report is sent back once to report.
 """
 import json
 import time
 
 from webstatuslib import rule
-from webstatuslib.state import QUESTION_TOOLS, is_wake_up, on_event
+from webstatuslib.state import QUESTION_TOOLS, is_unreported, is_wake_up, on_event
 from webstatuslib.store import Store
 
 LOG_LIMIT = 100_000
@@ -24,10 +24,21 @@ def main(raw, env, paths, now):
         if name == "PreToolUse" and event.get("tool_name") not in QUESTION_TOOLS:
             return 0
         store = Store(paths.db)
+        silent = False
+
+        def change(state):
+            nonlocal silent
+            after = on_event(state, event, now)
+            silent = name == "Stop" and not event.get("stop_hook_active") and is_unreported(after)
+            return state if silent else after  # it goes on, so it does not turn red yet
+
         try:
-            after = store.update(event["session_id"], lambda state: on_event(state, event, now))
+            after = store.update(event["session_id"], change)
         finally:
             store.close()
+        if silent:
+            known = after.row is not None and after.row.reported
+            print(json.dumps({"decision": "block", "reason": rule.request(paths, known)}))
         if name == "UserPromptSubmit" and not is_wake_up(str(event.get("prompt") or "")) and not after.row.reported:
             print(REMINDER + rule.text(paths))
     except Exception as error:

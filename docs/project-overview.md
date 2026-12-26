@@ -33,7 +33,7 @@ running sessions (~/.claude/sessions) -------------+
 
 - **Reports plus hooks.** Only the session knows its task and forecast. Only the hooks notice a permission dialog. Reading the chat
   logs with another model was rejected: it costs tokens all the time and has to guess.
-- **In doubt, red.** A session that stops without a report is shown as waiting. One exception: it had reported background work, a
+- **In doubt, red.** A session that stops without a report is asked once for it. If it stays silent, it is shown as waiting. One exception: it had reported background work, a
   message or a finished agent woke it, and other agents still run. Then it stays green, because it only waits for them.
 - **A question does not always stop the work.** A session that works on and has a question stays green and blinks. It is counted
   at the top separately.

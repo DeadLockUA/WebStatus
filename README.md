@@ -99,7 +99,7 @@ webstatus.py set done
 ```
 
 Claude Code hooks cover the rest: permission requests, question dialogs, interruptions, errors, and sessions that stop without a
-report. Texts of prompts and tool calls are never stored. The data is in `%USERPROFILE%\.claude\web-status\status.db`.
+report: such a session is asked once to report, and turns red if it still does not. Texts of prompts and tool calls are never stored. The data is in `%USERPROFILE%\.claude\web-status\status.db`.
 
 More:
 
@@ -109,7 +109,7 @@ More:
 
 ## When something looks wrong
 
-- **"status not reported"**: the session stopped without saying why. (If it was woken while its background agents still run or
+- **"status not reported"**: the session stopped without saying why, although a hook asked it once to report. (If it was woken while its background agents still run or
   wait for their own background work, it stays green.) Open it and look. A session that has never reported gets
   a reminder with your next message.
 - **No progress or forecast:** the session has not given an estimate. The command asks it for one after each such report.

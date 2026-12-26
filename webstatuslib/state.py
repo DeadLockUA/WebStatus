@@ -97,6 +97,11 @@ def is_wake_up(prompt):
     return prompt.lstrip().startswith(WAKE_UP_PREFIXES)
 
 
+def is_unreported(state):
+    """After a `Stop`: a hook made the row red, the session itself did not say why it stopped."""
+    return state.row is not None and state.row.status == "waiting" and state.row.status_by == "hook"
+
+
 def prompt_digest(prompt):
     # Claude Code shortens the prompts in session_crons to 1000 characters.
     return hashlib.sha256(prompt.strip()[:900].encode("utf-8", "replace")).hexdigest()[:16]

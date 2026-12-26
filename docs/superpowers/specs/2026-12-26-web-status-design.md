@@ -127,7 +127,7 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 | `PreToolUse` for `AskUserQuestion` and `ExitPlanMode` | Sets a mark for its agent: "question for you". |
 | `PostToolBatch` | Removes the marks of its own agent only. If a question mark of the main agent was removed, the user has answered, so the reported status becomes `working`. In the main agent, also turns a `waiting` set by a hook back to `working`, because the session is evidently running. A `pending`, `waiting` or `done` reported by the session stays. |
 | `SubagentStop` | Removes the marks of that subagent. |
-| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty, or if the session was woken from such a state and `background_tasks` still lists an agent or the last task notification said that an agent "is waiting on its own background work". Otherwise sets `waiting` with "status not reported", in addition to an open question or an earlier note. |
+| `Stop` | Removes the marks of the main agent, and those of subagents if `background_tasks` lists only shells and monitors. Keeps a reported `pending`, `waiting` or `done`. Keeps `working` only if `--background` was reported and `background_tasks` or `session_crons` is not empty, or if the session was woken from such a state and `background_tasks` still lists an agent or the last task notification said that an agent "is waiting on its own background work". Otherwise sets `waiting` with "status not reported", in addition to an open question or an earlier note, but first asks the session once (see below). |
 | `StopFailure` | Sets `waiting` with the error type, for example "stopped: rate_limit". If Claude Code resumes by itself, the next tool activity makes the row green. |
 | `Interrupt` | Removes the marks of the main agent; a background agent may still be blocked. Sets `waiting` with the note "interrupted". |
 | `SessionEnd` | Reason `clear`: deletes the row, because the user dropped that conversation on purpose. Any other reason: records the closing time. |
@@ -145,7 +145,10 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
   not recognized counts as a user prompt until the next `Stop`.
 - A session that has never reported its status gets the rule as a reminder with each user prompt, until its first report.
   Sessions opened before the installation do not know the rule otherwise. **[user]**
-- Hooks print nothing else, always exit with code 0, never block a tool or a turn, and have a short timeout. Errors go to a
+- A session that ends its turn without a report is sent back once: `Stop` answers with `"decision": "block"` and asks for the
+  report. Until then the row does not change. If `stop_hook_active` is set, the hook does not ask, so there is no loop, and
+  a session that is still silent turns red. Each such request costs one short extra step of the model. **[user]**
+- Hooks print nothing else, always exit with code 0, never block a tool, and have a short timeout. Errors go to a
   small log file with a size limit.
 - Prompt text and tool input are never stored. A timer's prompt looks like a user prompt, so `Stop` stores a short hash of
   each prompt in `session_crons`, and a prompt with the same hash is a wake-up (see [probe results](../../probe-results.md)).

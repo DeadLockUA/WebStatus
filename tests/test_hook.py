@@ -38,10 +38,40 @@ class HookTest(HomeTest):
 
     def test_reminder_only_for_user_prompts(self):
         self.put(State(Row(session_id="s", project="Demo"), {}))
-        for data in (raw("UserPromptSubmit", prompt="<task-notification>"), raw("PostToolBatch"), raw("Stop"),
-                     raw("SessionStart"), raw("PermissionRequest", tool_name="Bash")):
+        for data in (raw("UserPromptSubmit", prompt="<task-notification>"), raw("PostToolBatch"),
+                     raw("Stop", stop_hook_active=True), raw("SessionStart"), raw("PermissionRequest", tool_name="Bash")):
             with self.subTest(data):
                 self.assertEqual(self.run_hook(data), "")
+
+    def test_silent_stop_asks_once(self):
+        work = [{"type": "subagent", "id": "a1", "status": "running"}]
+        self.put(State(Row(session_id="s", project="Demo", reported=True, background=True, note="Tests run"), {}))
+        self.assertEqual(self.run_hook(raw("UserPromptSubmit", prompt="Do you need me?")), "")
+        before = self.states()
+        answer = json.loads(self.run_hook(raw("Stop", stop_hook_active=False, background_tasks=work)))
+        self.assertEqual(answer["decision"], "block")
+        self.assertIn("webstatus.py set working --background", answer["reason"])
+        self.assertNotIn("COMMAND", answer["reason"])
+        self.assertEqual(self.states(), before)  # no short red flash while the session answers
+
+        self.assertEqual(self.run_hook(raw("Stop", stop_hook_active=True, background_tasks=work)), "")
+        row = self.states()[0].row
+        self.assertEqual((row.status, row.status_by), ("waiting", "hook"))
+
+    def test_silent_stop_asks_a_red_session_again(self):
+        self.put(State(Row(session_id="s", project="Demo", reported=True, status="waiting", note="status not reported"), {}))
+        self.assertEqual(json.loads(self.run_hook(raw("Stop")))["decision"], "block")
+
+    def test_silent_stop_gives_the_rule_to_a_session_that_never_reported(self):
+        self.assertIn("Session status page", json.loads(self.run_hook(raw("Stop")))["reason"])
+
+    def test_stop_after_a_report_asks_nothing(self):
+        work = [{"type": "shell", "id": "s1", "status": "running"}]
+        for status, fields in (("waiting", {}), ("done", {}), ("pending", {"dependency": "Engine"}),
+                               ("working", {"background": True})):
+            with self.subTest(status):
+                self.put(report(State(None, {}), "s", "Demo", 1.0, status, **fields))
+                self.assertEqual(self.run_hook(raw("Stop", background_tasks=work)), "")
 
     def test_never_fails(self):
         for data in (b"", b"not json", b"[]", b"\xff\xfe", raw("Unknown"), b'{"hook_event_name": "UserPromptSubmit"}'):
@@ -68,7 +98,8 @@ class HookTest(HomeTest):
     def test_prompt_not_stored(self):
         self.run_hook(raw("UserPromptSubmit", prompt="SECRET-123"))
         self.run_hook(raw("PermissionRequest", tool_name="Bash", tool_input={"command": "SECRET-123"}))
-        self.run_hook(raw("Stop", last_assistant_message="SECRET-123", session_crons=[{"prompt": "SECRET-123"}]))
+        self.run_hook(raw("Stop", stop_hook_active=True, last_assistant_message="SECRET-123",
+                          session_crons=[{"prompt": "SECRET-123"}]))
         self.run_hook(b"SECRET-123")
         files = [path for path in self.paths.data.rglob("*") if path.is_file()]
         self.assertTrue(files)

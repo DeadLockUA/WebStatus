@@ -22,8 +22,25 @@ Do not mention these reports to the user.
 """
 
 
+REQUEST = """This turn ended without a status report. Report now with exactly one of these, by what is true at this moment:
+
+- `COMMAND set waiting --note "WHAT YOU NEED"`: the work is stopped until the user answers, checks or chooses. In doubt, this one.
+- `COMMAND set done`: the task is complete and the user has nothing left to do.
+- `COMMAND set working --background --percent N --left 40m --note "WHAT RUNS"`: background work goes on and will wake this session.
+  Add `--ask "QUESTION"` if the user also has a question to answer.
+- `COMMAND set pending --on "SESSION" --note "WHAT FOR"`: the work waits for another session.
+
+Then end the turn. Do not repeat your answer and do not mention this report to the user.
+"""
+
+
 def text(paths):
     return TEXT.replace("COMMAND", command(paths))
+
+
+def request(paths, known):
+    """What a session is told that stops without a report. `known`: it has reported before, so it knows the whole rule."""
+    return REQUEST.replace("COMMAND", command(paths)) + ("" if known else "\n" + text(paths))
 
 
 def command(paths):
