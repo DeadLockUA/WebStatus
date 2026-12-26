@@ -9,7 +9,7 @@ from pathlib import PureWindowsPath
 MAIN = "main"  # agent id of the main agent
 QUESTION_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 WAKE_UP_PREFIXES = ("<task-notification>", "<agent-message from=", "<cross-session-message from=",
-                    "Another Claude session sent a message")
+                    "Another Claude session sent a message", "[Cross-session idle notice]", "[Cross-session delivery notice]")
 AGENT_WAITS = "is waiting on its own background work</summary>"  # in a task notification: the agent has not finished yet
 NOT_REPORTED = "status not reported"
 TEXT_LIMIT = 120

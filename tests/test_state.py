@@ -68,7 +68,8 @@ class EventTest(unittest.TestCase):
     def test_wake_up_keeps_question(self):
         before = state({MAIN: mark()}, status="waiting", status_by="session", note="A or B?")
         for text in ("<task-notification>\n<task-id>x", '<agent-message from="a1">', '<cross-session-message from="uds:x">',
-                     "Another Claude session sent a message:"):
+                     "Another Claude session sent a message:", '[Cross-session idle notice] "Demo", which you asked',
+                     "[Cross-session delivery notice] Held"):
             with self.subTest(text):
                 self.assertEqual(on_event(before, prompt(text), NOW), before)
 
