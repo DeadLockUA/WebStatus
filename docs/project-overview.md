@@ -35,7 +35,10 @@ running sessions (~/.claude/sessions) -------------+
   logs with another model was rejected: it costs tokens all the time and has to guess.
 - **In doubt, red.** A session that stops without a report is shown as waiting.
 - **Red only for you.** A session that waits for another session is `pending`: yellow, not counted at the top, with the name of
-  the other session under Dependency. Waiting for its own tests or agents is still `working`.
+  the other session under Dependency. In the row of that other session, its name is bold and red, so you see what holds the
+  rest up. Waiting for its own tests or agents is still `working`.
+- **Progress and forecast are separate.** Progress is the last reported percentage with its time. Forecast is the approximate
+  finish, shown only while the session works.
 - **Remind, not guess.** Sessions opened before the installation do not know the rule. A hook repeats it with each of your
   messages until the first report.
 - **WebStatus must never disturb a session.** Every hook ends successfully, even if the program is damaged or missing.
@@ -52,7 +55,7 @@ running sessions (~/.claude/sessions) -------------+
 4. An independent review of the whole code found five important problems. All were fixed, each with a test.
 5. It was installed on the target PC and tried from a phone.
 6. First use on the same day showed sessions in red that only waited for another session. This led to the `pending` status, the
-   Dependency column and the reminder.
+   Dependency column, the reminder and the separate Progress column.
 
 Not yet tried in practice: the automatic start after a Windows logon.
 
@@ -60,6 +63,8 @@ Not yet tried in practice: the automatic start after a Windows logon.
 
 - After you grant a permission, the row stays red until that tool finishes.
 - A yellow row stays yellow if the session it waits for was closed or is stopped itself.
+- The awaited session is found by its name. If it is renamed, its name is not highlighted until the waiting session reports
+  again.
 - A percentage and a finish time are the session's own estimates. Sessions without a basis for one show none.
 - Claude accounts that use their own `CLAUDE_CONFIG_DIR` folder are not seen.
 - Closed sessions are found through files whose format Claude Code does not document. If a Claude Code update changes the

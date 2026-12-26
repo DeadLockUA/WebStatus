@@ -108,7 +108,7 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(payload([given], NOW), {"now": NOW, "waiting": 1, "sessions": [{
             "id": "session-", "project": "Demo", "name": "Engine", "task": "T", "note": "N", "status": "waiting",
             "last_status": "waiting", "percent": 40, "eta": NOW + 60, "estimated_at": NOW - 60, "since": NOW - 100,
-            "dependency": ""}]})
+            "dependency": "", "awaited": False}]})
 
     def test_name_fallback(self):
         self.assertEqual(self.one(state("0123456789"))["name"], "01234567")
@@ -135,6 +135,14 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(payload([state(**fields)], NOW)["waiting"], 0)
         self.assertEqual(self.one(state(closed_at=NOW, **fields))["dependency"], "")
         self.assertEqual(self.one(state(marks={"a": Mark("question", "q", NOW)}, **fields))["dependency"], "")
+
+    def test_awaited(self):
+        long = "Long  name " * 20
+        given = [state("a", name="Engine"), state("b", name=long), state("c", name="Other"),
+                 report(state("d", name="D"), "d", "Demo", NOW, "pending", dependency="engine"),
+                 report(state("e", name="E"), "e", "Demo", NOW, "pending", dependency=long),
+                 state("f", name="F", status="pending", dependency="Other", closed_at=NOW)]
+        self.assertEqual({s["id"] for s in payload(given, NOW)["sessions"] if s["awaited"]}, {"a", "b"})
 
     def test_order(self):
         given = [

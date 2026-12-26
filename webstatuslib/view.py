@@ -1,7 +1,7 @@
 """What the page shows: which sessions are closed, in which order, with which fields."""
 from dataclasses import replace
 
-from webstatuslib.state import State
+from webstatuslib.state import State, one_line
 
 CLOSED_AFTER = 30  # seconds without a live process
 LONGEST_GAP = 15  # after a longer pause between two looks, absences are counted anew
@@ -56,7 +56,14 @@ def _settle(state, name, missed, now):
 
 def payload(states, now):
     sessions = sorted((_session(state) for state in states), key=_position)
+    awaited = {_key(s["dependency"]) for s in sessions if s["dependency"]}
+    for session in sessions:
+        session["awaited"] = _key(session["name"]) in awaited
     return {"now": now, "waiting": sum(s["status"] == "waiting" for s in sessions), "sessions": sessions}
+
+
+def _key(name):
+    return one_line(name).casefold()  # a stored dependency is one line too
 
 
 def _session(state):

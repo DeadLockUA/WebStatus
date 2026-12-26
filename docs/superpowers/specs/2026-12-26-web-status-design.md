@@ -16,7 +16,7 @@ Success: a glance at the phone answers "does anything wait for me, and when will
 ## Goals
 
 - One page with all sessions of this PC, whatever the project, window or Claude account. **[user]**
-- Per session: project, session name, task, status, dependency, forecast. **[user]**
+- Per session: project, session name, task, status, dependency, progress, forecast. **[user]**
 - Red sessions are impossible to miss: they come first and are counted at the top. **[proposed]**
 
 ## Non-goals
@@ -65,7 +65,8 @@ Rules:
 
 - Any doubt means `waiting`. If the user is asked to check, choose or approve anything, the status is not `done`.
 - A session that waits for its own background agents or commands is `working`, but it has to say so (see `--background`).
-- `pending` names the session it waits for. The name is shown only while the row is pending. **[user]**
+- `pending` names the session it waits for. The name is shown only while the row is pending. In the
+  row of the awaited session, the session name is bold and red. **[user]**
 - Every status is also written as a word, so color is never the only signal.
 
 ## When a row is written
@@ -166,7 +167,7 @@ recognized by its text as one of these. Every other prompt counts as a **user pr
 ## Page
 
 On a phone each session is a card; on a wide screen the same data is a table with the columns Project, Session, Task,
-Status, Dependency, Forecast.
+Status, Dependency, Progress, Forecast.
 
 ```
 Sessions                    2 waiting
@@ -178,20 +179,22 @@ WAITING  space-game            12 min
 WORKING  WebStatus
          Session status table
          Writing the spec
-         ~14:30 | 40% done at 13:50
+         Progress: 40% (13.50)
+         Forecast: ~14.30
 -------------------------------------
 DONE     recipes
          Tray icon fix
 -------------------------------------
-CLOSED   home-server        2 days ago
-         was: working, 60% at 18:20
+CLOSED   home-server        2 days ago, was working
+         Progress: 60% (24 Dec 18.20)
 ```
 
 - Order: waiting, pending, working, done, closed. The longest waiting or pending comes first; in the other groups, the latest
   change. Only `waiting` is counted at the top.
-- Forecast shows the expected finish, the percentage done, and when that estimate was made. **[user]** A date is added when
+- Progress shows the last reported percentage and the time of that report, for example "40% (13.50)". Forecast shows only the
+  approximate finish of a working session. **[user]** A date is added when
   it is not today.
-- When the expected time has passed, a working row says "expected 14:30, 25 min late".
+- When the expected time has passed, a working row says "expected 14.30, 25 min late".
 - The page refreshes itself every 5 seconds. If the server does not answer, it says so and shows the age of the data.
 - The page text is in English. It follows the phone's light or dark theme.
 

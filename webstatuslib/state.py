@@ -53,13 +53,13 @@ def report(state, session_id, project, now, status, *, background=False, depende
            percent=None, left=None):
     """The session reports its own status. `left` is in seconds."""
     row = state.row or Row(session_id=session_id, project=project, changed_at=now)
-    other_task = task is not None and row.task and _one_line(task) != row.task
+    other_task = task is not None and row.task and one_line(task) != row.task
     if other_task or (row.status == "done" and status != "done"):
         row = replace(row, percent=None, eta=None, estimated_at=None)  # it belonged to the previous task
-    changes = {"background": background, "dependency": _one_line(dependency), "note": _one_line(note or ""),
+    changes = {"background": background, "dependency": one_line(dependency), "note": one_line(note or ""),
                "closed_at": None, "closed_by": "", "reported": True}
     if task is not None:
-        changes["task"] = _one_line(task)
+        changes["task"] = one_line(task)
     if percent is not None:
         changes["percent"] = percent
     if left is not None:
@@ -130,7 +130,7 @@ def _on_permission_request(state, event, now):
     if tool in QUESTION_TOOLS:
         mark = Mark("question", "question for you", now)
     else:
-        mark = Mark("permission", _one_line(f"needs permission: {tool}"), now)
+        mark = Mark("permission", one_line(f"needs permission: {tool}"), now)
     return replace(state, marks={**state.marks, _agent(event): mark})
 
 
@@ -160,7 +160,7 @@ def _on_stop(state, event, now):
 
 
 def _on_stop_failure(state, event, now):
-    note = _one_line(f"stopped: {event.get('error') or 'unknown'}")
+    note = one_line(f"stopped: {event.get('error') or 'unknown'}")
     return replace(state, row=_set(replace(state.row, note=note), "waiting", "hook", now))
 
 
@@ -202,6 +202,6 @@ def _set(row, status, by, now):
                    dependency=row.dependency if status == "pending" else "")
 
 
-def _one_line(text):
+def one_line(text):
     text = " ".join(str(text).split())
     return text if len(text) <= TEXT_LIMIT else text[: TEXT_LIMIT - 3] + "..."
